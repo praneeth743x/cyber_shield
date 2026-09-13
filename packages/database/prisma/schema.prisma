@@ -1,0 +1,149 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Category {
+  PHISHING
+  MALWARE
+  ONLINE_SCAM
+  FINANCIAL_FRAUD
+  BETTING_GAMBLING
+  UNAUTHORIZED_REDIRECT
+  INAPPROPRIATE_CONTENT
+  OTHER_CYBERCRIME
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IncidentStatus {
+  DETECTED
+  ANALYZED
+  REPORTED
+  FAILED
+}
+
+enum ComplaintStatus {
+  PENDING
+  ASSISTED
+  SUBMITTED
+  FAILED
+}
+
+model User {
+  id String @id @default(cuid())
+  name String?
+  email String @unique
+  image String?
+  googleId String? @unique
+  role Role @default(USER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  lastActiveAt DateTime @default(now())
+  incidents Incident[]
+}
+
+model Incident {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  url String
+  domain String
+  pageTitle String
+  pageText String
+  category Category
+  severity Severity
+  confidence Float
+  status IncidentStatus @default(DETECTED)
+  detectionReason String
+  aiReason String?
+  aiAnalysisStatus String @default("NOT_REQUESTED")
+  reportingStatus String @default("PENDING")
+  detectedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  evidence Evidence[]
+  signals DetectionSignal[]
+  complaints Complaint[]
+  audits AuditEvent[]
+  @@index([domain])
+  @@index([category, severity])
+}
+
+model Evidence {
+  id String @id @default(cuid())
+  incidentId String
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  type String
+  storagePath String
+  mimeType String
+  capturedAt DateTime @default(now())
+  hash String
+  metadata Json
+  createdAt DateTime @default(now())
+}
+
+model DetectionSignal {
+  id String @id @default(cuid())
+  incidentId String
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  name String
+  value String
+  createdAt DateTime @default(now())
+}
+
+model ReportingPortal {
+  id String @id @default(cuid())
+  name String @unique
+  officialUrl String
+  description String
+  supportedCategories Category[]
+  submissionMode String
+  isAutomatable Boolean @default(false)
+  requiresAuthentication Boolean @default(false)
+  isActive Boolean @default(true)
+  complaints Complaint[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Complaint {
+  id String @id @default(cuid())
+  incidentId String
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  portalId String
+  portal ReportingPortal @relation(fields: [portalId], references: [id])
+  status ComplaintStatus @default(PENDING)
+  externalReference String? @unique
+  submittedAt DateTime?
+  responsePayload Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([incidentId, portalId])
+}
+
+model AuditEvent {
+  id String @id @default(cuid())
+  incidentId String?
+  incident Incident? @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  actorId String?
+  eventType String
+  description String
+  metadata Json?
+  createdAt DateTime @default(now())
+}

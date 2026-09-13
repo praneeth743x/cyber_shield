@@ -1,0 +1,1 @@
+import {NextResponse} from 'next/server';import {prisma} from '@cyberguard/database';export async function GET(){const [incidents,complaints,portals]=await Promise.all([prisma.incident.count(),prisma.complaint.count(),prisma.reportingPortal.count()]);return NextResponse.json({incidents,complaints,portals})}

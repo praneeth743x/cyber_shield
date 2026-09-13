@@ -1,0 +1,2 @@
+import { NextResponse } from 'next/server'; import { supabaseBrowser } from '@/lib/supabase';
+export async function GET() { const { data, error } = await supabaseBrowser().auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'}/dashboard` } }); if (error || !data.url) return NextResponse.json({ error: error?.message ?? 'Unable to begin Google login.' }, { status: 500 }); return NextResponse.redirect(data.url); }

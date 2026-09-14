@@ -193,215 +193,90 @@ function renderSafetyBar(state: string, result?: any, referenceId?: string) {
   if (!container) {
     container = document.createElement("div");
     container.id = "cyberguard-safety-bar-root";
-    document.documentElement.appendChild(container);
-    setupDraggable(container);
+    
+    // Add double click to toggle minimize
+    container.addEventListener("dblclick", (e) => {
+      // Don't toggle if clicking a button or input
+      if ((e.target as HTMLElement).closest('button, input, a')) return;
+      isMinimized = !isMinimized;
+      renderSafetyBar(state, result, referenceId);
+    });
+    
+    document.body.appendChild(container);
   }
-  container.setAttribute("data-state", state);
 
-  // Do not show the UI if there is no active threat, keeping the extension running silently.
-  if (!debugMode && (state === "SAFE" || state === "SCANNING" || state === "UNKNOWN" || state === "CATEGORY_DETECTED")) {
-    container.style.display = "none";
-    return;
+  // Set minimized class on root
+  if (isMinimized) {
+    container.classList.add('cg-minimized');
+  } else {
+    container.classList.remove('cg-minimized');
   }
-  
-  container.style.display = "block";
 
-  const confidencePct = result ? Math.round(result.confidence * 100) : 0;
-  let categoryLabel = result && result.category ? result.category.replace(/_/g, " ") : "Analysis";
-  let reasonText = result && result.signals && result.signals.length ? result.signals[0].description : "Potential threat detected";
-
-  container.className = isMinimized ? "cg-minimized" : "";
+  const confidencePct = result && result.confidence ? Math.round(result.confidence * 100) : 0;
+  const categoryLabel = result && result.category ? result.category.replace(/_/g, " ") : "THREAT";
+  const reasonText = result?.signals?.[0]?.description || "";
 
   let barContent = "";
-  if (state === "SCANNING") {
-    barContent = `
-      <div class="cg-bar cg-bar-scanning">
-        <div class="cg-pulse-dot"></div>
-        <div class="cg-icon">🛡️</div>
-        <div class="cg-text">
-          <span class="cg-title">CyberShield Active Scan</span>
-          <span class="cg-sub">Analyzing session context...</span>
-        </div>
-        <button class="cg-minimize-btn" title="Minimize">🔽</button>
-      </div>
-    `;
-  } else if (state === "UNKNOWN") {
-    barContent = `
-      <div class="cg-bar cg-bar-unknown" style="background-color: #555; color: white;">
-        <div class="cg-icon">❓</div>
-        <div class="cg-text">
-          <span class="cg-title">State: Unknown</span>
-          <span class="cg-sub">Not enough evidence to classify this page.</span>
-        </div>
-        <button class="cg-minimize-btn" title="Minimize">🔽</button>
-      </div>
-    `;
-  } else if (state === "CATEGORY_DETECTED") {
-    barContent = `
-      <div class="cg-bar cg-bar-category" style="background-color: #2196F3; color: white;">
-        <div class="cg-icon">ℹ️</div>
-        <div class="cg-text">
-          <span class="cg-title">${categoryLabel} Content Detected</span>
-          <span class="cg-sub">CyberShield is monitoring this session. No malicious behavior found.</span>
-        </div>
-        <button class="cg-minimize-btn" title="Minimize">🔽</button>
-      </div>
-    `;
-  } else if (state === "SUSPICIOUS") {
-    barContent = `
-      <div class="cg-bar cg-bar-warning" style="background-color: #ff9800; color: white;">
-        <div class="cg-icon">⚠️</div>
-        <div class="cg-text">
-          <span class="cg-title">Suspicious Behavior</span>
-          <span class="cg-sub">${reasonText || "Unexpected navigation behavior detected."}</span>
-        </div>
-        <div class="cg-actions">
-          <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
-        </div>
-        <button class="cg-minimize-btn" title="Minimize">🔽</button>
-      </div>
-    `;
-  } else if (state === "HIGH_RISK") {
-    barContent = `
-      <div class="cg-bar cg-bar-warning" style="background-color: #e65100; color: white;">
-        <div class="cg-badge cg-badge-warn">HIGH RISK</div>
-        <div class="cg-icon">🚨</div>
-        <div class="cg-text">
-          <span class="cg-title">High Risk (${confidencePct}% Conf)</span>
-          <span class="cg-sub">${reasonText || "Multiple suspicious navigation and download behaviors detected."}</span>
-        </div>
-        <div class="cg-actions">
-          <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
-        </div>
-        <button class="cg-minimize-btn" title="Minimize">🔽</button>
-      </div>
-    `;
-  } else if (state === "REPORT_RECOMMENDED" || state === "REPORTABLE_INCIDENT") {
-    const isFinancial = result?.category === "FINANCIAL_FRAUD" || categoryLabel.includes("Financial");
-    const emergencyBanner = isFinancial ? `<div style="background:#b71c1c; color:#fff; font-weight:bold; font-size:11px; padding:3px 6px; text-align:center; border-radius:4px; margin-bottom:4px;">🚨 ONLINE FINANCIAL FRAUD DETECTED — Call Official Cybercrime Helpline 1930 Immediately!</div>` : "";
-    barContent = `
-      <div class="cg-bar cg-bar-warning" style="background-color: #d32f2f; color: white;">
-        ${emergencyBanner}
-        <div class="cg-badge cg-badge-warn">REPORT RECOMMENDED</div>
-        <div class="cg-icon">🚨</div>
-        <div class="cg-text">
-          <span class="cg-title">${categoryLabel} Cybercrime Incident Detected</span>
-          <span class="cg-sub">CyberGuard prepared evidence package for National Cyber Crime Portal.</span>
-        </div>
-        <div class="cg-actions">
-          <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
-          <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-primary">Report to Cyber Crime Portal</button>
-        </div>
-        <button class="cg-minimize-btn" title="Minimize">🔽</button>
-      </div>
+  let icon = "🛡️";
+  let title = "CyberGuard Protected";
+  let sub = "Active session monitoring live";
+  let barClass = "cg-bar-safe";
+  let actions = "";
+
+  if (state === "REPORT_RECOMMENDED" || state === "REPORTABLE_INCIDENT" || state === "WARNING" || state === "CONFIRMED_THREAT") {
+    icon = "🚨";
+    title = `${categoryLabel} Detected`;
+    sub = reasonText || "Strong evidence of a security threat.";
+    barClass = "cg-bar-warning";
+    actions = `
+      <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
+      <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Incident</button>
     `;
   } else if (state === "REPORT_OTP_REQUIRED") {
-    barContent = `
-      <div class="cg-bar cg-bar-otp" style="background-color: #7b1fa2; color: white;">
-        <div class="cg-badge cg-badge-warn" style="background:#4a148c;">NCRP VERIFICATION</div>
-        <div class="cg-icon">🔐</div>
-        <div class="cg-text">
-          <span class="cg-title">Cyber Crime Portal Verification Required</span>
-          <span class="cg-sub">An OTP has been sent to your registered mobile number by cybercrime.gov.in</span>
-        </div>
-        <div class="cg-actions" style="display: flex; gap: 6px; align-items: center;">
-          <input type="text" id="cg-otp-input" placeholder="Enter OTP" maxlength="6" style="padding: 5px 8px; border-radius: 4px; border: 1px solid #fff; font-size: 12px; width: 100px; color: #000; font-weight: bold; text-align: center;" />
-          <button id="cg-btn-submit-otp" class="cg-btn cg-btn-primary" style="background: #4a148c;">Verify & Submit</button>
-        </div>
-        <button class="cg-minimize-btn" title="Minimize">🔽</button>
-      </div>
+    icon = "🔐";
+    title = "Portal Verification";
+    sub = "An OTP was sent to your registered number.";
+    barClass = "cg-bar-otp";
+    actions = `
+      <input type="text" id="cg-otp-input" placeholder="OTP" maxlength="6" style="padding:8px 12px; border-radius:8px; border:none; width:70px; text-align:center; font-weight:bold; font-size:14px;" />
+      <button id="cg-btn-submit-otp" class="cg-btn cg-btn-primary">Verify</button>
     `;
   } else if (state === "REPORT_SUBMITTING") {
-    barContent = `
-      <div class="cg-bar cg-bar-submitting" style="background-color: #0288d1; color: white;">
-        <div class="cg-icon">⏳</div>
-        <div class="cg-text">
-          <span class="cg-title">Submitting Cybercrime Report...</span>
-          <span class="cg-sub">Submitting evidence to National Cyber Crime Reporting Portal (cybercrime.gov.in)</span>
-        </div>
-        <button class="cg-minimize-btn" title="Minimize">🔽</button>
-      </div>
-    `;
+    icon = "⏳";
+    title = "Submitting Report...";
+    sub = "Securely transmitting evidence to authorities.";
+    barClass = "cg-bar-scanning";
   } else if (state === "REPORT_SUBMITTED" || state === "REPORTED") {
-    barContent = `
-      <div class="cg-bar cg-bar-reported" style="background-color: #2e7d32; color: white;">
-        <div class="cg-badge cg-badge-success">REPORT SUBMITTED</div>
-        <div class="cg-icon">✅</div>
-        <div class="cg-text">
-          <span class="cg-title">Cybercrime Complaint Submitted Successfully</span>
-          <span class="cg-sub">Reference Number: <b>${referenceId || result?.referenceId || "NCRP-2026-CONFIRMED"}</b></span>
-        </div>
-        <div class="cg-actions">
-          <a href="https://cyber-shield-web-seven.vercel.app/admin" target="_blank" class="cg-btn cg-btn-primary" style="background:#1b5e20;">View Portal</a>
-        </div>
-        <button class="cg-minimize-btn" title="Minimize">🔽</button>
-      </div>
-    `;
-  } else if (state === "WARNING" || state === "CONFIRMED_THREAT") {
-    barContent = `
-      <div class="cg-bar cg-bar-warning" style="background-color: #d32f2f; color: white;">
-        <div class="cg-badge cg-badge-warn">CONFIRMED THREAT</div>
-        <div class="cg-icon">🛑</div>
-        <div class="cg-text">
-          <span class="cg-title">${categoryLabel} (${confidencePct}% Conf)</span>
-          <span class="cg-sub">${reasonText || "CyberGuard detected strong evidence of a security threat."}</span>
-        </div>
-        <div class="cg-actions">
-          <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
-          <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-primary">Report Incident</button>
-        </div>
-        <button class="cg-minimize-btn" title="Minimize">🔽</button>
-      </div>
-    `;
+    icon = "✅";
+    title = "Complaint Submitted";
+    sub = `Ref: ${referenceId || "NCRP-2026-CONFIRMED"}`;
+    barClass = "cg-bar-reported";
+    actions = `<a href="https://cyber-shield-web-seven.vercel.app/admin" target="_blank" class="cg-btn cg-btn-primary">View Portal</a>`;
   } else if (state === "ANALYSIS_UNAVAILABLE") {
-    barContent = `
-      <div class="cg-bar cg-bar-safe" style="background-color: #424242;">
-        <div class="cg-icon">⚠️</div>
-        <div class="cg-text">
-          <span class="cg-title">Analysis Unavailable</span>
-          <span class="cg-sub">Deep Analysis failed. Operating on local heuristics.</span>
-        </div>
-        <button class="cg-minimize-btn" title="Minimize">🔽</button>
-      </div>
-    `;
-  } else {
-    // SAFE
-    barContent = `
-      <div class="cg-bar cg-bar-safe">
-        <div class="cg-icon">🛡️</div>
-        <div class="cg-text">
-          <span class="cg-title">CyberGuard Protected</span>
-          <span class="cg-sub">Active session monitoring live • Cybercrime Reporting Configured</span>
-        </div>
-        <button class="cg-minimize-btn" title="Minimize">🔽</button>
-      </div>
-    `;
+    icon = "⚠️";
+    title = "Analysis Unavailable";
+    sub = "Deep Analysis failed. Operating on local heuristics.";
+    barClass = "cg-bar-safe";
+  } else if (state === "SCANNING") {
+    icon = "🔍";
+    title = "AI Scanning in Progress";
+    sub = "Analyzing page content and mechanics...";
+    barClass = "cg-bar-scanning";
   }
 
-  let debugContent = "";
-  if (debugMode && !isMinimized) {
-    const traceRows = latestTraces.map(t => `<div><span style="color:#00ff00;">${t.t}ms</span> [${t.stage}] ${t.data ? JSON.stringify(t.data) : ""}</div>`).join('');
-    debugContent = `
-      <div style="background: rgba(0,0,0,0.8); color: #0f0; font-family: monospace; font-size: 10px; padding: 5px; margin-top: 5px; border-radius: 4px; line-height: 1.2;">
-        <div><b>DEBUG DIAGNOSTICS</b></div>
-        <div>Session: ${latestSessionId}</div>
-        <div>State: ${state}</div>
-        <hr style="border:0; border-top:1px solid #333; margin: 3px 0;"/>
-        ${traceRows}
+  container.innerHTML = `
+    <div class="cg-bar ${barClass}">
+      <div class="cg-icon-wrapper">${icon}</div>
+      <div class="cg-text">
+        <div class="cg-title">${title}</div>
+        <div class="cg-sub">${sub}</div>
       </div>
-    `;
-  }
+      ${actions ? `<div class="cg-actions">${actions}</div>` : ''}
+    </div>
+  `;
 
-  const minimizedContent = `<div class="cg-minimized-icon" id="cg-maximize-btn" title="Expand CyberShield">🕵️‍♂️</div>`;
-  container.innerHTML = barContent + debugContent + minimizedContent;
-
-  const minimizeBtn = container.querySelector(".cg-minimize-btn");
-  if (minimizeBtn) minimizeBtn.addEventListener("click", () => { isMinimized = true; renderSafetyBar(state, result, referenceId); });
-
-  const maximizeBtn = container.querySelector("#cg-maximize-btn");
-  if (maximizeBtn) maximizeBtn.addEventListener("click", () => { isMinimized = false; renderSafetyBar(state, result, referenceId); });
-
-  const reportBtn = document.getElementById("cg-btn-report") || document.getElementById("cg-btn-initiate-ncrp");
+  // Attach listeners
+  const reportBtn = document.getElementById("cg-btn-initiate-ncrp");
   if (reportBtn) reportBtn.addEventListener("click", () => {
     chrome.runtime.sendMessage({ type: "INITIATE_NCRP_REPORT" });
   });
@@ -414,10 +289,10 @@ function renderSafetyBar(state: string, result?: any, referenceId?: string) {
       alert("Please enter the valid OTP received on your mobile number.");
       return;
     }
-    // Send OTP in-memory to service worker for NCRP verification
     chrome.runtime.sendMessage({ type: "SUBMIT_NCRP_OTP", otp: otpValue });
   });
 
   const detailsBtn = document.getElementById("cg-btn-details");
-  if (detailsBtn) detailsBtn.addEventListener("click", () => alert(`CyberGuard Threat & Reportability Analysis:\n\nCategory: ${categoryLabel}\nReason: ${reasonText}`));
+  if (detailsBtn) detailsBtn.addEventListener("click", () => alert(`CyberGuard Analysis:\n\nCategory: ${categoryLabel}\nReason: ${reasonText}`));
 }
+

@@ -72,13 +72,14 @@ function ExtensionLoginContent() {
         setStatus("Success! Sending credentials to extension...");
         
         // Send message to extension using externally_connectable
-        if (chrome && chrome.runtime && chrome.runtime.sendMessage) {
-          chrome.runtime.sendMessage(
+        const w = window as any;
+        if (w.chrome && w.chrome.runtime && w.chrome.runtime.sendMessage) {
+          w.chrome.runtime.sendMessage(
             extId!, 
             { type: "AUTH_SUCCESS", user: data.user },
-            (extResponse) => {
-              if (chrome.runtime.lastError) {
-                console.error("Extension communication error:", chrome.runtime.lastError);
+            (extResponse: any) => {
+              if (w.chrome.runtime.lastError) {
+                console.error("Extension communication error:", w.chrome.runtime.lastError);
                 setStatus("Successfully authenticated! You can now close this tab and return to the extension.");
               } else {
                 setStatus("Successfully connected! Closing tab...");

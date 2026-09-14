@@ -483,7 +483,10 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
   if (tab && tab.id && tab.active) {
     try {
       screenshotDataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 50 });
-      logTrace(session, "SCREENSHOT_DONE", { bytes: screenshotDataUrl ? screenshotDataUrl.length : 0 });
+      
+        console.log(`[SCREENSHOT_CAPTURED] mimeType=image/jpeg byteLength=${screenshotDataUrl.length}`);
+        logTrace(session, "SCREENSHOT_DONE", { bytes: screenshotDataUrl.length });
+
     } catch (e: any) {
       logTrace(session, "ERROR", { stage: "SCREENSHOT", error: e.message || String(e) });
     }

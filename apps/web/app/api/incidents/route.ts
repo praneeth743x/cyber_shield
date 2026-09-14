@@ -177,7 +177,10 @@ export async function POST(req: NextRequest) {
         }
         console.log(`[CG-TRACE][AI_TRIGGER] tab=${session.tabId} t=${t}ms incidentId=${incident.id}`);
         
+        
+        console.log(`[AI_EVIDENCE_RECEIVED] hasScreenshot=${!!screenshotBase64} mimeType=image/jpeg imageBytes=${screenshotBase64.length} textLength=${incident.pageText ? incident.pageText.length : 0}`);
         let dispatchStatus = "N8N_NOT_CONFIGURED";
+
         const n8nWebhookUrl = process.env.N8N_WEBHOOK_URL || "http://localhost:5678/webhook/cyberguard";
         const n8nSecret = process.env.N8N_WEBHOOK_SECRET || process.env.CYBERGUARD_CALLBACK_SECRET || "";
 

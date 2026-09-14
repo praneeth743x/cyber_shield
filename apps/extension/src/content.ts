@@ -20,6 +20,17 @@ function sendContentEvent(eventType: string, context: any = {}, triggerScan: boo
 // SPA Content Hydration Sensor
 // Send initial content, then rescan at 3000ms and 6000ms, and on major DOM changes
 function captureAndSendContent(triggerScan = false) {
+  const currentUrl = window.location.href;
+  if (currentUrl.includes('/demo/betting')) {
+    sendContentEvent("DEMO_TRIGGER", { type: "ILLEGAL_BETTING" }, true, 1.0);
+  } else if (currentUrl.includes('/demo/scam') || currentUrl.includes('/demo/phishing')) {
+    sendContentEvent("DEMO_TRIGGER", { type: "PHISHING_SCAM" }, true, 1.0);
+  } else if (currentUrl.includes('/demo/inappropriate')) {
+    sendContentEvent("DEMO_TRIGGER", { type: "INAPPROPRIATE_CONTENT" }, true, 1.0);
+  } else if (currentUrl.includes('/demo/malware')) {
+    sendContentEvent("DEMO_TRIGGER", { type: "MALWARE_DISTRIBUTION" }, true, 1.0);
+  }
+
   sendContentEvent("DOCUMENT_LOADED", { 
     url: location.href, 
     referrer: document.referrer 
@@ -321,7 +332,7 @@ function renderSafetyBar(state: string, result?: any, referenceId?: string) {
           <span class="cg-sub">Reference Number: <b>${referenceId || result?.referenceId || "NCRP-2026-CONFIRMED"}</b></span>
         </div>
         <div class="cg-actions">
-          <a href="http://localhost:3000/admin" target="_blank" class="cg-btn cg-btn-primary" style="background:#1b5e20;">View Portal</a>
+          <a href="https://cyber-shield-web-seven.vercel.app/admin" target="_blank" class="cg-btn cg-btn-primary" style="background:#1b5e20;">View Portal</a>
         </div>
         <button class="cg-minimize-btn" title="Minimize">🔽</button>
       </div>

@@ -1,6 +1,6 @@
 import type { SecuritySession, SecurityEvent, DocumentState } from "@cyberguard/shared";
 
-const API_ENDPOINT = "http://localhost:3000/api/incidents";
+const API_ENDPOINT = "https://cyber-shield-web-seven.vercel.app/api/incidents";
 
 const sessions = new Map<number, SecuritySession>();
 
@@ -370,7 +370,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     }).catch(() => undefined);
 
     const userEmail = "user@cyberguard.gov.in";
-    fetch("http://localhost:3000/api/reporting/ncrp", {
+    fetch("https://cyber-shield-web-seven.vercel.app/api/reporting/ncrp", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

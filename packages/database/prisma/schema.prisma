@@ -39,10 +39,29 @@ enum IncidentStatus {
 }
 
 enum ComplaintStatus {
+  PREPARED
   PENDING
   ASSISTED
   SUBMITTED
+  SIMULATED
   FAILED
+}
+
+enum ReportabilityState {
+  NOT_REPORTABLE
+  REPORT_RECOMMENDED
+  REPORTABLE_INCIDENT
+  REPORT_PREPARING
+  REPORT_PORTAL_AUTH_REQUIRED
+  REPORT_OTP_REQUIRED
+  REPORT_OTP_VERIFIED
+  REPORT_SUBMITTING
+  REPORT_SUBMITTED
+  REPORT_OTP_FAILED
+  REPORT_CAPTCHA_REQUIRED
+  REPORT_PORTAL_UNAVAILABLE
+  REPORT_SUBMISSION_FAILED
+  REPORT_CANCELLED
 }
 
 model User {
@@ -51,6 +70,9 @@ model User {
   email String @unique
   image String?
   googleId String? @unique
+  mobileNumber String?
+  stateUT String?
+  isOnboarded Boolean @default(false)
   role Role @default(USER)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -74,6 +96,9 @@ model Incident {
   aiReason String?
   aiAnalysisStatus String @default("NOT_REQUESTED")
   reportingStatus String @default("PENDING")
+  reportabilityState ReportabilityState @default(NOT_REPORTABLE)
+  evidencePackage Json?
+  ncrpRoute String?
   detectedAt DateTime @default(now())
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

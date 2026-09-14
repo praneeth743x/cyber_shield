@@ -1,1 +1,51 @@
-{"manifest_version":3,"name":"CyberGuard","version":"0.1.0","description":"Local CyberGuard detection prototype","permissions":["tabs","activeTab","storage","scripting"],"host_permissions":["<all_urls>"],"background":{"service_worker":"service-worker.js","type":"module"},"action":{"default_popup":"popup.html"},"content_scripts":[{"matches":["<all_urls>"],"js":["content.js"],"css":["content.css"],"run_at":"document_idle"}]}
+{
+  "manifest_version": 3,
+  "name": "CyberShield",
+  "version": "0.1.0",
+  "description": "Real-Time Web Threat Detection & Evidence Capture",
+  "permissions": [
+    "tabs",
+    "activeTab",
+    "storage",
+    "scripting",
+    "identity",
+    "webNavigation",
+    "downloads"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "oauth2": {
+    "client_id": "479547808781-jr9hipqr7l3v63q1q7134pgmh7f9956k.apps.googleusercontent.com",
+    "scopes": [
+      "https://www.googleapis.com/auth/userinfo.email",
+      "https://www.googleapis.com/auth/userinfo.profile"
+    ]
+  },
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "externally_connectable": {
+    "matches": [
+      "http://localhost:3000/*"
+    ]
+  }
+}

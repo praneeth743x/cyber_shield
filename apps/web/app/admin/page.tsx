@@ -1,1 +1,52 @@
-import {prisma} from '@cyberguard/database'; export const dynamic='force-dynamic'; export default async function Admin(){const [total,high,complaints,portals,groups]=await Promise.all([prisma.incident.count(),prisma.incident.count({where:{severity:{in:['HIGH','CRITICAL']}}}),prisma.complaint.count(),prisma.reportingPortal.count(),prisma.incident.groupBy({by:['category'],_count:true,orderBy:{_count:{category:'desc'}}})]);return <main style={{padding:32,maxWidth:1100,margin:'auto'}}><h1>Admin cyber-incident intelligence</h1><p>Server-side authorization is required for production routes; this local demo uses seeded data.</p><section style={{display:'flex',flexWrap:'wrap',gap:16}}><Card title="Total incidents" value={String(total)}/><Card title="High-risk" value={String(high)}/><Card title="Complaints" value={String(complaints)}/><Card title="Reporting channels" value={String(portals)}/></section><h2>Incidents by category</h2><ul>{groups.map(g=><li key={g.category}>{g.category}: {g._count}</li>)}</ul><a href="/api/incidents" style={{color:'#69d6b2'}}>Incident API</a></main>}; function Card({title,value}:{title:string;value:string}){return <div style={{border:'1px solid #2b3a50',padding:18,borderRadius:10,minWidth:180}}><small>{title}</small><div style={{fontSize:26}}>{value}</div></div>}
+import { prisma } from "@cyberguard/database";
+import AdminClientView from "./admin-client";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminIntelligencePortal() {
+  let initialIncidents: any[] = [];
+  let initialComplaints: any[] = [];
+  let initialPortals: any[] = [];
+  let initialUsers: any[] = [];
+  let initialAuditEvents: any[] = [];
+  let totalIncidents = 0;
+  let highRiskCount = 0;
+  let totalComplaints = 0;
+
+  try {
+    const [incCount, highCount, compCount, incData, compData, portalData, userData, auditData] = await Promise.all([
+      prisma.incident.count(),
+      prisma.incident.count({ where: { severity: { in: ["HIGH", "CRITICAL"] } } }),
+      prisma.complaint.count(),
+      prisma.incident.findMany({ take: 50, orderBy: { createdAt: "desc" }, include: { complaints: true, evidence: true } }),
+      prisma.complaint.findMany({ include: { portal: true, incident: true } }),
+      prisma.reportingPortal.findMany({ include: { complaints: true } }),
+      prisma.user.findMany({ take: 20, include: { incidents: true } }),
+      prisma.auditEvent.findMany({ take: 20, orderBy: { createdAt: "desc" } })
+    ]);
+
+    totalIncidents = incCount;
+    highRiskCount = highCount;
+    totalComplaints = compCount;
+    initialIncidents = JSON.parse(JSON.stringify(incData));
+    initialComplaints = JSON.parse(JSON.stringify(compData));
+    initialPortals = JSON.parse(JSON.stringify(portalData));
+    initialUsers = JSON.parse(JSON.stringify(userData));
+    initialAuditEvents = JSON.parse(JSON.stringify(auditData));
+  } catch (err) {
+    console.warn("Database query notice in admin portal:", err);
+  }
+
+  return (
+    <AdminClientView
+      initialIncidents={initialIncidents}
+      initialComplaints={initialComplaints}
+      initialPortals={initialPortals}
+      initialUsers={initialUsers}
+      initialAuditEvents={initialAuditEvents}
+      totalIncidents={totalIncidents}
+      highRiskCount={highRiskCount}
+      totalComplaints={totalComplaints}
+    />
+  );
+}

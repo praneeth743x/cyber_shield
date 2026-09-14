@@ -27,6 +27,12 @@
       "@cyberguard/detection": [
         "../../packages/detection/src"
       ],
+      "@cyberguard/ai": [
+        "../../packages/ai/src"
+      ],
+      "@cyberguard/reporting": [
+        "../../packages/reporting/src"
+      ],
       "@cyberguard/shared": [
         "../../packages/shared/src"
       ]

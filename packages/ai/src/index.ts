@@ -46,7 +46,10 @@ Respond strictly in valid JSON matching this exact structure:
 
     const response = await fetch(`${ollamaBaseUrl}/api/generate`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { 
+        "Content-Type": "application/json",
+        "Bypass-Tunnel-Reminder": "true"
+      },
       signal: controller.signal,
       body: JSON.stringify({
         model: modelName,

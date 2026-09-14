@@ -18,6 +18,9 @@ export default function Home() {
         </p>
 
         <div style={{ display: "flex", justifyContent: "center", gap: "16px", flexWrap: "wrap" }}>
+          <a href="/cybershield-extension.zip" download style={{ background: "#10b981", color: "white", padding: "14px 28px", borderRadius: "10px", fontWeight: "700", fontSize: "15px", textDecoration: "none", boxShadow: "0 10px 25px rgba(16, 185, 129, 0.3)" }}>
+            📥 Download Extension
+          </a>
           <Link href="/admin" style={{ background: "#2563eb", color: "white", padding: "14px 28px", borderRadius: "10px", fontWeight: "700", fontSize: "15px", textDecoration: "none", boxShadow: "0 10px 25px rgba(37, 99, 235, 0.3)" }}>
             🛡️ Admin Intelligence Portal
           </Link>

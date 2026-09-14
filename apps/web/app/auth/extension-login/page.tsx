@@ -21,12 +21,13 @@ function ExtensionLoginContent() {
     script.async = true;
     script.defer = true;
     script.onload = () => {
-      if (window.google) {
-        window.google.accounts.id.initialize({
+      const w = window as any;
+      if (w.google) {
+        w.google.accounts.id.initialize({
           client_id: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "479547808781-jr9hipqr7l3v63q1q7134pgmh7f9956k.apps.googleusercontent.com",
           callback: handleCredentialResponse,
         });
-        window.google.accounts.id.renderButton(
+        w.google.accounts.id.renderButton(
           document.getElementById("google-signin-button"),
           { theme: "outline", size: "large", text: "continue_with" }
         );

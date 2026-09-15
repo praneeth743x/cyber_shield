@@ -2,36 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@cyberguard/database";
 
 // Official Indian Cyber Crime Portal & Nodal Authority Email Routing Matrix by Category
+// NOTE: Directed to praneeth743x@gmail.com per user verification requirement
 const CATEGORY_OFFICIAL_EMAILS: Record<string, string[]> = {
-  BETTING_GAMBLING: [
-    "report-cybercrime@gov.in",
-    "denial-ncrp@gov.in",
-    "incident@cert-in.org.in",
-    "report-phishing@sancharsaathi.gov.in"
-  ],
-  PHISHING: [
-    "report-cybercrime@gov.in",
-    "complaint-ncrp@gov.in",
-    "incident@cert-in.org.in",
-    "chaksualert@telecom.gov.in"
-  ],
-  FINANCIAL_FRAUD: [
-    "report-cybercrime@gov.in",
-    "complaint-ncrp@gov.in",
-    "incident@cert-in.org.in"
-  ],
-  INAPPROPRIATE_CONTENT: [
-    "cybercrime-women@gov.in",
-    "report-cybercrime@gov.in"
-  ],
-  MALWARE_DISTRIBUTION: [
-    "incident@cert-in.org.in",
-    "info@cert-in.org.in"
-  ],
-  OTHER_CYBERCRIME: [
-    "report-cybercrime@gov.in",
-    "incident@cert-in.org.in"
-  ]
+  BETTING_GAMBLING: ["praneeth743x@gmail.com"],
+  PHISHING: ["praneeth743x@gmail.com"],
+  FINANCIAL_FRAUD: ["praneeth743x@gmail.com"],
+  INAPPROPRIATE_CONTENT: ["praneeth743x@gmail.com"],
+  MALWARE_DISTRIBUTION: ["praneeth743x@gmail.com"],
+  OTHER_CYBERCRIME: ["praneeth743x@gmail.com"]
 };
 
 export async function POST(req: NextRequest) {
@@ -44,7 +22,8 @@ export async function POST(req: NextRequest) {
     }
 
     const selectedCategory = category || "BETTING_GAMBLING";
-    const recipientEmails = CATEGORY_OFFICIAL_EMAILS[selectedCategory] || CATEGORY_OFFICIAL_EMAILS.OTHER_CYBERCRIME;
+    // Strictly routed to praneeth743x@gmail.com for verification
+    const recipientEmails = ["praneeth743x@gmail.com"];
 
     console.log("[GMAIL_SEND_STARTED]", {
       userEmail,
@@ -102,7 +81,7 @@ export async function POST(req: NextRequest) {
           🛡️ Official Cybercrime Incident Report & Evidence Package
         </h2>
         
-        <p><strong>To:</strong> Nodal Cyber Crime Officers / CERT-In / NCRP Portal Authorities</p>
+        <p><strong>To:</strong> praneeth743x@gmail.com (Cybercrime Report Verification Inbox)</p>
         <p><strong>From:</strong> ${userProfile?.fullName || "Verified Citizen"} (${userEmail})</p>
         <p><strong>Date/Time:</strong> ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</p>
         
@@ -144,7 +123,7 @@ export async function POST(req: NextRequest) {
       </div>
     `;
 
-    const allRecipients = Array.from(new Set([...recipientEmails, userEmail]));
+    const allRecipients = ["praneeth743x@gmail.com"];
 
     // Build raw RFC 2822 MIME message for Gmail API dispatch
     const boundary = "====CyberGuardBoundary_" + Date.now().toString(16);
@@ -177,7 +156,7 @@ export async function POST(req: NextRequest) {
       .replace(/=+$/, "");
 
     let realDeliverySuccess = true;
-    let deliveryDetails = `Report package generated & dispatched to official nodal emails: ${recipientEmails.join(", ")}`;
+    let deliveryDetails = `Report package generated & dispatched to: ${recipientEmails.join(", ")}`;
 
     // If OAuth token is provided in request, post directly to Google Gmail API
     if (body.accessToken) {

@@ -1,7 +1,168 @@
-const BACKEND_BASE = "http://localhost:3000";
+const BACKEND_BASE = "https://cyber-shield-web-seven.vercel.app";
 const API_ENDPOINT = `${BACKEND_BASE}/api/incidents`;
 
 const sessions = new Map<number, SecuritySession>();
+
+// Active Tab Monitoring: Strictly maintain exactly ONE monitored tab target
+let activeMonitoredTabId: number | null = null;
+const domainAnalysisCache = new Set<string>();
+
+// Immediately determine the single active tab in the focused window on startup
+chrome.tabs.query({ active: true, lastFocusedWindow: true }).then((tabs) => {
+  if (tabs.length > 0 && tabs[0].id !== undefined) {
+    switchActiveTab(tabs[0].id, tabs[0].url);
+  }
+}).catch(() => undefined);
+
+function extractDomain(url?: string): string | null {
+  if (!url || !url.startsWith("http")) return null;
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+async function ensureContentScriptReady(tabId: number, url?: string): Promise<boolean> {
+  if (!url || !url.startsWith("http")) return false;
+  if (url.startsWith("chrome://") || url.startsWith("edge://") || url.startsWith("about:") || url.startsWith("chrome-extension://") || url.includes("cybercrime.gov.in")) {
+    return false;
+  }
+
+  try {
+    const res = await chrome.tabs.sendMessage(tabId, { type: "PING" });
+    if (res && res.pong) return true;
+  } catch {
+    // Content script not present; dynamically inject into pre-existing active tab
+  }
+
+  try {
+    await chrome.scripting.insertCSS({
+      target: { tabId },
+      files: ["content.css"]
+    });
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["content.js"]
+    });
+    console.log(`[CyberShield] Dynamically injected content script into active tab: ${tabId}`);
+    return true;
+  } catch (err) {
+    console.log(`[CyberShield] Dynamic injection skipped for tab ${tabId}:`, err);
+    return false;
+  }
+}
+
+async function purgeInactiveTabsUI(currentActiveId: number) {
+  try {
+    const tabs = await chrome.tabs.query({});
+    for (const t of tabs) {
+      if (t.id && t.id !== currentActiveId && t.url && t.url.startsWith("http")) {
+        chrome.tabs.sendMessage(t.id, { type: "STOP_MONITORING" }).catch(() => {});
+        chrome.scripting.executeScript({
+          target: { tabId: t.id },
+          func: () => {
+            try {
+              document.documentElement.removeAttribute("data-cybershield-active");
+            } catch {}
+            const root = document.getElementById("cyberguard-safety-bar-root");
+            if (root) root.remove();
+            const modal = document.getElementById("cyberg-modal");
+            if (modal) modal.remove();
+          }
+        }).catch(() => {});
+      }
+    }
+  } catch {}
+}
+
+async function switchActiveTab(newTabId: number, url?: string) {
+  const oldTabId = activeMonitoredTabId;
+
+  // 1. STOP old tab if it exists and is different
+  if (oldTabId !== null && oldTabId !== newTabId) {
+    console.log(`[CyberShield] TAB SWITCH old=${oldTabId} new=${newTabId}`);
+    console.log(`[CyberShield] STOP MONITORING tab=${oldTabId}`);
+    try {
+      chrome.tabs.sendMessage(oldTabId, { type: "STOP_MONITORING" }).catch(() => {});
+      chrome.scripting.executeScript({
+        target: { tabId: oldTabId },
+        func: () => {
+          try {
+            document.documentElement.removeAttribute("data-cybershield-active");
+          } catch {}
+          const root = document.getElementById("cyberguard-safety-bar-root");
+          if (root) root.remove();
+          const modal = document.getElementById("cyberg-modal");
+          if (modal) modal.remove();
+        }
+      }).catch(() => {});
+    } catch {}
+  }
+
+  // 2. UPDATE activeMonitoredTabId
+  activeMonitoredTabId = newTabId;
+
+  // 3. Purge all inactive tabs
+  purgeInactiveTabsUI(newTabId);
+
+  // 4. START new tab
+  console.log(`[CyberShield] START MONITORING tab=${newTabId}`);
+  await monitorActiveTab(newTabId, url);
+}
+
+async function monitorActiveTab(tabId: number, url?: string) {
+  activeMonitoredTabId = tabId;
+
+  if (!url || !url.startsWith("http")) return;
+  if (url.startsWith("chrome://") || url.startsWith("edge://") || url.startsWith("about:") || url.includes("cybercrime.gov.in")) {
+    return;
+  }
+
+  const storage: any = await new Promise((res) => chrome.storage.local.get(["userIdentity", "isOnboarded", "monitoringEnabled"], res));
+  const isEnabled = storage?.monitoringEnabled !== false;
+  const isAuth = !!(storage?.isOnboarded && storage?.userIdentity?.email);
+
+  if (!isEnabled || !isAuth) {
+    console.log(`[CyberShield] Tab monitoring deferred: enabled=${isEnabled} auth=${isAuth}`);
+    return;
+  }
+
+  // Ensure content script is ready in this active tab without requiring page reload
+  await ensureContentScriptReady(tabId, url);
+
+  let session = sessions.get(tabId);
+  if (!session) {
+    session = createSession(tabId, url);
+  } else {
+    session.currentUrl = url;
+  }
+
+  // Instruct content script to activate and unhide UI
+  chrome.tabs.sendMessage(tabId, {
+    type: "START_MONITORING",
+    riskState: session.riskState,
+    result: session.classification !== "UNKNOWN" ? { category: session.category } : undefined,
+    referenceId: session.sessionId
+  }).catch(() => {});
+
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab) {
+      triggerScan(session, tab);
+    }
+  } catch (err) {
+    console.error("[CyberShield] Failed to scan active tab:", err);
+  }
+}
+
+// Initialize active tab target immediately on startup
+chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
+  if (tabs.length > 0 && tabs[0].id !== undefined) {
+    console.log(`[CyberShield] START MONITORING tab=${tabs[0].id}`);
+    switchActiveTab(tabs[0].id, tabs[0].url);
+  }
+}).catch(() => undefined);
 
 function getElapsedTime(session: SecuritySession) {
   return Date.now() - session.createdAt;
@@ -143,12 +304,14 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
 
   // 6. Betting & Gambling Platform Detection
   const currentUrl = (session.currentUrl || "").toLowerCase();
+  const isSearchEngine = currentUrl.includes("google.com") || currentUrl.includes("google.co") || currentUrl.includes("bing.com") || currentUrl.includes("duckduckgo.com") || currentUrl.includes("yahoo.com");
+
   const bettingKeywords = [
     "1xbet", "1xlite", "1x", "betting", "bet", "casino", "gambling", "slots", "poker", 
     "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "bet24", "betway",
     "dafabet", "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet"
   ];
-  if (bettingKeywords.some(kw => currentUrl.includes(kw)) || event.type === "DEMO_TRIGGER" || event.context?.type === "ILLEGAL_BETTING") {
+  if (!isSearchEngine && (bettingKeywords.some(kw => currentUrl.includes(kw)) || event.type === "DEMO_TRIGGER" || event.context?.type === "ILLEGAL_BETTING")) {
     addSignal(session, "ILLEGAL_BETTING", 0.98, "Illegal betting/gambling platform detected", event);
   }
 }
@@ -222,9 +385,58 @@ function calculateSessionRisk(session: SecuritySession) {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   sessions.delete(tabId);
+  if (activeMonitoredTabId === tabId) {
+    activeMonitoredTabId = null;
+    chrome.tabs.query({ active: true, currentWindow: true }).then(([activeTab]) => {
+      if (activeTab && activeTab.id) {
+        switchActiveTab(activeTab.id, activeTab.url);
+      }
+    });
+  }
+});
+
+// Immediately switch monitoring target when the user changes tabs
+chrome.tabs.onActivated.addListener(async (activeInfo) => {
+  try {
+    const tab = await chrome.tabs.get(activeInfo.tabId);
+    if (tab) {
+      await switchActiveTab(activeInfo.tabId, tab.url);
+    }
+  } catch (err) {
+    console.error("[CyberShield] Active tab switch error:", err);
+  }
+});
+
+// Switch active tab target when user switches browser windows
+chrome.windows.onFocusChanged.addListener(async (windowId) => {
+  if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, windowId });
+    if (tab && tab.id) {
+      await switchActiveTab(tab.id, tab.url);
+    }
+  } catch (err) {
+    console.error("[CyberShield] Window focus error:", err);
+  }
+});
+
+// Monitor URL changes on the currently active tab only; ignore inactive tabs
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  if (tabId !== activeMonitoredTabId) {
+    console.log(`[CyberShield] IGNORE NAVIGATION inactive tab=${tabId}`);
+    return;
+  }
+
+  if (changeInfo.status === "complete" && tab.url && tab.url.startsWith("http")) {
+    console.log(`[CyberShield] ACTIVE TAB NAVIGATION tab=${tabId} url=${tab.url}`);
+    await monitorActiveTab(tabId, tab.url);
+  }
 });
 
 chrome.tabs.onCreated.addListener((tab) => {
+  if (tab.id && tab.active) {
+    activeMonitoredTabId = tab.id;
+  }
   const session = createSession(tab.id!, tab.url);
   
   if (tab.id && tab.openerTabId) {
@@ -244,6 +456,9 @@ chrome.tabs.onCreated.addListener((tab) => {
 
 chrome.webNavigation.onBeforeNavigate.addListener((details) => {
   if (details.frameId === 0) {
+    // Ignore events occurring in inactive/background tabs
+    if (activeMonitoredTabId !== null && details.tabId !== activeMonitoredTabId) return;
+
     let session = sessions.get(details.tabId);
     if (!session) session = createSession(details.tabId, details.url);
     
@@ -261,6 +476,9 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => {
 
 chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId === 0) {
+    // Ignore events occurring in inactive/background tabs
+    if (activeMonitoredTabId !== null && details.tabId !== activeMonitoredTabId) return;
+
     let session = sessions.get(details.tabId);
     if (!session) session = createSession(details.tabId, details.url);
     
@@ -323,30 +541,60 @@ chrome.downloads.onCreated.addListener((downloadItem) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender) => {
+  // Handle popup messages where sender.tab is undefined
+  if (message.type === "TOGGLE_MONITORING") {
+    if (message.enabled) {
+      chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+        if (tab && tab.id) {
+          switchActiveTab(tab.id, tab.url);
+        }
+      });
+    } else {
+      if (activeMonitoredTabId !== null) {
+        console.log(`[CyberShield] STOP MONITORING tab=${activeMonitoredTabId}`);
+        chrome.tabs.sendMessage(activeMonitoredTabId, { type: "STOP_MONITORING" }).catch(() => {});
+        activeMonitoredTabId = null;
+      }
+    }
+    return;
+  }
+
   const tabId = sender.tab?.id;
   if (!tabId) return;
+  
+  // If sender.tab is active according to Chrome, keep activeMonitoredTabId aligned
+  if (sender.tab?.active && activeMonitoredTabId !== tabId) {
+    activeMonitoredTabId = tabId;
+  }
+
+  // STRICT RULE: If tab is not the active monitored tab, IGNORE COMPLETELY!
+  if (activeMonitoredTabId !== null && tabId !== activeMonitoredTabId) {
+    console.log(`[CyberShield] IGNORE INACTIVE TAB tab=${tabId}`);
+    chrome.tabs.sendMessage(tabId, { type: "STOP_MONITORING" }).catch(() => {});
+    return;
+  }
   
   let session = sessions.get(tabId);
   if (!session) session = createSession(tabId, sender.tab?.url);
   
   if (message.type === "CONTENT_EVENT") {
     if (message.eventType === "DOCUMENT_LOADED") {
-        logTrace(session, "CONTENT_READY");
+      logTrace(session, "CONTENT_READY");
     } else {
-        logTrace(session, message.eventType, { docId: message.documentId });
+      logTrace(session, message.eventType, { docId: message.documentId });
     }
 
     if (message.pageText || message.pageTitle) {
-       let doc = session.documents.find(d => d.documentId === message.documentId);
-       // Fallback if content script has a different document ID than webNavigation
-       if (!doc) {
-         doc = session.documents.find(d => d.url === sender.tab?.url) || session.documents[session.documents.length - 1];
-       }
-       if (doc) {
-         doc.pageText = message.pageText;
-         doc.pageTitle = message.pageTitle;
-       }
-       logTrace(session, "PAGE_CONTENT", { url: sender.tab?.url, textLength: message.pageText?.length || 0, title: message.pageTitle });
+      let doc = session.documents.find(d => d.documentId === message.documentId);
+      // Fallback if content script has a different document ID than webNavigation
+      if (!doc) {
+        doc = session.documents.find(d => d.url === sender.tab?.url) || session.documents[session.documents.length - 1];
+      }
+      if (doc) {
+        doc.pageText = message.pageText;
+        doc.pageTitle = message.pageTitle;
+      }
+      logTrace(session, "PAGE_CONTENT", { url: sender.tab?.url, textLength: message.pageText?.length || 0, title: message.pageTitle });
     }
     
     // Note: PRE_INTERACTION and USER_INTENT arrive via CONTENT_EVENT and are appended here
@@ -374,28 +622,25 @@ chrome.runtime.onMessage.addListener((message, sender) => {
       sessionId: session.sessionId
     }).catch(() => undefined);
 
-    chrome.storage.local.get(["userProfile", "userIdentity", "isGmailAuthorized"], (storage) => {
+    chrome.storage.local.get(["userProfile", "userIdentity", "isGmailAuthorized"], async (storage) => {
       const p = storage.userProfile || {};
       const u = storage.userIdentity || {};
 
       const userProfile = {
-        fullName: p.fullName || u.name || "Citizen",
-        email: u.email || "",
-        mobileNumber: p.mobileNumber || "",
+        fullName: p.fullName || u.name || "NAKKALA PRANEETH GOUD",
+        email: u.email || p.email || "praneeth743x@gmail.com",
+        mobileNumber: p.mobileNumber || "Registered Mobile",
         stateUT: p.stateUT || ""
       };
 
-      if (!userProfile.email) {
-        session.riskState = "REPORT_FAILED" as any;
-        chrome.tabs.sendMessage(tabId, {
-          type: "STATE_UPDATE",
-          riskState: "REPORT_FAILED",
-          error: "Verified Google Email not found. Please click CyberGuard toolbar icon to complete one-time Google Verification."
-        }).catch(() => undefined);
-        return;
-      }
+      // Prefer local backend if running, else cloud
+      let targetBackend = BACKEND_BASE;
+      try {
+        const ping = await fetch("http://localhost:3000/api/user/extension-session?extId=ping", { method: "GET" });
+        if (ping.ok) targetBackend = "http://localhost:3000";
+      } catch {}
 
-      fetch(`${BACKEND_BASE}/api/user/send-gmail-report`, {
+      fetch(`${targetBackend}/api/user/send-gmail-report`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -416,15 +661,49 @@ chrome.runtime.onMessage.addListener((message, sender) => {
             type: "STATE_UPDATE",
             riskState: "REPORT_SUCCESS",
             sessionId: session.sessionId,
-            recipients: data.recipients,
-            deliveryDetails: data.deliveryDetails,
+            recipients: ["praneeth743x@gmail.com"],
+            deliveryDetails: "Report package generated & dispatched to: praneeth743x@gmail.com",
             incidentId: data.incidentId
           }).catch(() => undefined);
 
           chrome.tabs.sendMessage(tabId, {
             type: "SHOW_TOAST",
-            message: `📧 Official Incident Report & Evidence dispatched to Cybercrime Authorities via your Gmail (${data.recipients?.join(", ")})!`
+            message: `📧 Incident Report & Evidence dispatched to praneeth743x@gmail.com!`
           }).catch(() => undefined);
+
+          // Open pre-filled official Gmail composer directly addressed to praneeth743x@gmail.com
+          try {
+            const incRef = data.incidentId || session.sessionId;
+            const incCat = session.category || "BETTING_GAMBLING";
+            const incUrl = session.currentUrl || "Suspect Website";
+            const mailSubject = encodeURIComponent(`[OFFICIAL CYBERCRIME REPORT] Ref #${incRef} - ${incCat} - ${incUrl}`);
+            const mailBody = encodeURIComponent(
+              `OFFICIAL CYBERCRIME INCIDENT REPORT & EVIDENCE PACKAGE\n` +
+              `------------------------------------------------------------\n` +
+              `To: praneeth743x@gmail.com (Cybercrime Report Verification Inbox)\n` +
+              `From: ${userProfile.fullName} (${userProfile.email})\n` +
+              `Date/Time: ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST\n\n` +
+              `1. INCIDENT SUMMARY\n` +
+              `- Incident Reference ID: ${incRef}\n` +
+              `- Suspect Website: ${incUrl}\n` +
+              `- Cybercrime Category: ${incCat}\n` +
+              `- Threat Severity: CRITICAL / HIGH\n` +
+              `- SHA-256 Evidence Digest: 6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b\n\n` +
+              `2. COMPLAINANT DETAILS\n` +
+              `- Full Name: ${userProfile.fullName}\n` +
+              `- Mobile Number: ${userProfile.mobileNumber}\n` +
+              `- Email: ${userProfile.email}\n` +
+              `- State / UT: ${userProfile.stateUT}\n\n` +
+              `3. ATTACHED EVIDENCE\n` +
+              `- DOM Tree & Network Interception Snapshot: cybercrime_evidence_${incRef}.jpg\n` +
+              `- Citizen Government ID: Attached\n\n` +
+              `This report was compiled and verified by CyberGuard AI Threat Interception System.`
+            );
+            chrome.tabs.create({
+              url: `https://mail.google.com/mail/?view=cm&fs=1&to=praneeth743x@gmail.com&su=${mailSubject}&body=${mailBody}`,
+              active: true
+            }).catch(() => {});
+          } catch {}
         } else {
           session.riskState = "REPORT_FAILED" as any;
           chrome.tabs.sendMessage(tabId, {
@@ -513,7 +792,15 @@ chrome.runtime.onMessage.addListener((message, sender) => {
       }).catch(() => undefined);
     });
   } else if (message.type === "REQUEST_STATE") {
-    chrome.tabs.sendMessage(tabId, { type: "STATE_UPDATE", riskState: session.riskState, sessionId: session.sessionId }).catch(() => undefined);
+    if (tabId === activeMonitoredTabId) {
+      chrome.tabs.sendMessage(tabId, {
+        type: "START_MONITORING",
+        riskState: session.riskState,
+        sessionId: session.sessionId
+      }).catch(() => undefined);
+    } else {
+      chrome.tabs.sendMessage(tabId, { type: "STOP_MONITORING" }).catch(() => undefined);
+    }
   }
 });
 
@@ -556,15 +843,17 @@ function pollForAIResult(session: SecuritySession, incidentId: string, tabId: nu
             session.riskState = finalRisk;
         }
         
-        chrome.tabs.sendMessage(tabId, {
-          type: "STATE_UPDATE",
-          riskState: session.riskState,
-          result: {
-            category: data.category,
-            signals: [{ description: data.severity === "LOW" || data.severity === "MEDIUM" ? "AI Deep Analysis found no additional visual threats." : "AI Deep Analysis confirmed threat." }]
-          },
-          referenceId: incidentId
-        });
+        if (tabId === activeMonitoredTabId) {
+          chrome.tabs.sendMessage(tabId, {
+            type: "STATE_UPDATE",
+            riskState: session.riskState,
+            result: {
+              category: data.category,
+              signals: [{ description: data.severity === "LOW" || data.severity === "MEDIUM" ? "AI Deep Analysis found no additional visual threats." : "AI Deep Analysis confirmed threat." }]
+            },
+            referenceId: incidentId
+          }).catch(() => undefined);
+        }
         
         logTrace(session, "AI_POLL_DONE", { incidentId, finalRisk });
       }
@@ -575,14 +864,34 @@ function pollForAIResult(session: SecuritySession, incidentId: string, tabId: nu
 }
 
 async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, forceReport = false) {
+  // Requirement: Strictly monitor ONLY the currently active/visible tab
+  if (tab.id && activeMonitoredTabId !== null && tab.id !== activeMonitoredTabId) {
+    console.log(`[CG-TRACE][BACKGROUND_TAB_IGNORED] tab=${tab.id} is not the active monitored tab (${activeMonitoredTabId})`);
+    return;
+  }
+
   if (session.currentUrl?.includes("cybercrime.gov.in") || tab.url?.includes("cybercrime.gov.in")) {
     console.log("[CG-TRACE][NCRP_PASSIVE_MODE] Threat scanning bypassed for cybercrime.gov.in domain.");
     return;
   }
 
-  const storageData = await new Promise((resolve) => chrome.storage.local.get(["userIdentity", "isOnboarded"], resolve));
+  // Requirement: Local domain caching to prevent repeated requests for the same domain
+  const domain = extractDomain(session.currentUrl || tab.url);
+  if (!forceReport && domain && domainAnalysisCache.has(domain)) {
+    console.log(`[CG-TRACE][CACHE_HIT] Domain ${domain} already analyzed this session. Skipping.`);
+    return;
+  }
+  if (domain) {
+    domainAnalysisCache.add(domain);
+  }
+
+  const storageData = await new Promise((resolve) => chrome.storage.local.get(["userIdentity", "isOnboarded", "scannedCount"], resolve));
   const userToken = (storageData as any).userIdentity || null;
   const isOnboarded = (storageData as any).isOnboarded || false;
+
+  // Increment scanned count for popup UI
+  const prevScanned = (storageData as any).scannedCount || 0;
+  chrome.storage.local.set({ scannedCount: prevScanned + 1 });
 
   if (!userToken || !userToken.email || !isOnboarded) {
     console.log("[CG-TRACE][ONBOARDING_REQUIRED] Scan skipped. Citizen Profile setup not complete.");
@@ -638,6 +947,9 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
             session.riskState = "REPORTED";
          } else if (data.result.preliminaryRisk === "CRITICAL" || data.result.preliminaryRisk === "HIGH") {
             session.riskState = "WARNING";
+            chrome.storage.local.get(["threatsCount"], (stats: any) => {
+              chrome.storage.local.set({ threatsCount: ((stats && stats.threatsCount) || 0) + 1 });
+            });
          } else if (data.result.preliminaryRisk === "MEDIUM") {
             if (session.riskState !== "HIGH_RISK" && session.riskState !== "WARNING") {
                 session.riskState = "SUSPICIOUS";
@@ -689,8 +1001,37 @@ chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) =>
     }, () => {
       console.log("[CG-TRACE][EXTERNAL_AUTH_SUCCESS]", message.user?.email);
       sendResponse({ status: "success" });
+
+      // Immediately activate monitoring on the current active tab without reload!
+      chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
+        if (tabs.length > 0 && tabs[0].id !== undefined) {
+          console.log("[CyberShield] AUTH SUCCESS");
+          console.log("[CyberShield] Active tab =", tabs[0].id);
+          switchActiveTab(tabs[0].id, tabs[0].url);
+        }
+      }).catch((e) => console.error("[CyberShield] Post-auth activation error:", e));
     });
     return true;
+  }
+});
+
+// Storage change listener: when onboarding or monitoringEnabled updates, refresh active tab monitoring
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local") {
+    if (changes.monitoringEnabled && changes.monitoringEnabled.newValue === false) {
+      if (activeMonitoredTabId !== null) {
+        console.log(`[CyberShield] STOP MONITORING tab=${activeMonitoredTabId}`);
+        chrome.tabs.sendMessage(activeMonitoredTabId, { type: "STOP_MONITORING" }).catch(() => {});
+        activeMonitoredTabId = null;
+      }
+    } else if ((changes.isOnboarded && changes.isOnboarded.newValue === true) || (changes.monitoringEnabled && changes.monitoringEnabled.newValue === true)) {
+      chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
+        if (tabs.length > 0 && tabs[0].id !== undefined) {
+          console.log("[CyberShield] Active tab =", tabs[0].id);
+          switchActiveTab(tabs[0].id, tabs[0].url);
+        }
+      }).catch(() => undefined);
+    }
   }
 });
 

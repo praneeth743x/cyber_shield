@@ -1,3 +1,15 @@
+/* ============================================================
+   ACTIVE TAB ENFORCEMENT
+   Guarantees that CyberShield UI cannot be displayed in inactive or background tabs
+   ============================================================ */
+:root:not([data-cybershield-active="true"]) #cyberguard-safety-bar-root,
+:root:not([data-cybershield-active="true"]) #cyberg-modal {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
 #cyberguard-safety-bar-root {
   position: fixed;
   top: 24px;

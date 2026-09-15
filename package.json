@@ -1,7 +1,31 @@
 {
   "name": "cyberguard",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
-  "scripts": {"postinstall":"npm run db:generate","dev":"npm --workspace @cyberguard/web run dev","build":"npm run build --workspaces","lint":"npm run lint --workspaces","typecheck":"npm run typecheck --workspaces","test":"npm run test --workspaces","db:generate":"npm --workspace @cyberguard/database run generate","db:push":"npm --workspace @cyberguard/database run push","db:seed":"npm --workspace @cyberguard/database run seed","doctor":"node scripts/doctor.mjs","verify:ai":"tsx scripts/verify-ai.mjs","verify:n8n":"tsx scripts/verify-n8n.mjs","n8n:start":"node scripts/start-n8n.mjs","extension:build":"npm --workspace @cyberguard/extension run build"},
-  "devDependencies": {"typescript":"^5.7.3"}
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "postinstall": "npm run db:generate",
+    "dev": "npm --workspace @cyberguard/web run dev",
+    "build": "npm run build --workspaces",
+    "lint": "npm run lint --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test --workspaces",
+    "db:generate": "npm --workspace @cyberguard/database run generate",
+    "db:push": "npm --workspace @cyberguard/database run push",
+    "db:seed": "npm --workspace @cyberguard/database run seed",
+    "doctor": "node scripts/doctor.mjs",
+    "verify:ai": "tsx scripts/verify-ai.mjs",
+    "verify:n8n": "tsx scripts/verify-n8n.mjs",
+    "n8n:start": "node scripts/start-n8n.mjs",
+    "extension:build": "npm --workspace @cyberguard/extension run build"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  },
+  "dependencies": {
+    "@types/nodemailer": "^8.0.1",
+    "nodemailer": "^10.0.10"
+  }
 }

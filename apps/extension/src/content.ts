@@ -1,14 +1,90 @@
 // If on cybercrime.gov.in, completely bypass normal security monitoring content script
 if (window.location.hostname.includes("cybercrime.gov.in")) {
   console.log("[CG-TRACE][NCRP_PASSIVE_MODE] Normal security content script completely inactive on cybercrime.gov.in");
+} else if ((window as any).__CYBERSHIELD_LOADED__) {
+  console.log("[CyberShield] Content script already active in tab; requesting state.");
+  try {
+    chrome.runtime.sendMessage({ type: "REQUEST_STATE" });
+  } catch {}
 } else {
+  (window as any).__CYBERSHIELD_LOADED__ = true;
   let currentDocumentId = "doc_" + Math.random().toString(36).substring(2, 10);
   let isMinimized = false;
+  let isTabMonitoringActive = false;
+
+  let hydrationTimeouts: any[] = [];
+  function clearPendingTimeouts() {
+    hydrationTimeouts.forEach(t => clearTimeout(t));
+    hydrationTimeouts = [];
+  }
+
+  function scheduleHydrationScans() {
+    clearPendingTimeouts();
+    if (!isTabMonitoringActive) return;
+    hydrationTimeouts.push(setTimeout(() => { if (isTabMonitoringActive) captureAndSendContent(true); }, 1000));
+    hydrationTimeouts.push(setTimeout(() => { if (isTabMonitoringActive) captureAndSendContent(true); }, 3000));
+    hydrationTimeouts.push(setTimeout(() => { if (isTabMonitoringActive) captureAndSendContent(true); }, 6000));
+  }
+
+  function isTabCurrentlyActive(): boolean {
+    return isTabMonitoringActive && document.visibilityState === "visible" && !document.hidden;
+  }
+
+  function deactivateTabUI() {
+    try {
+      document.documentElement.removeAttribute("data-cybershield-active");
+    } catch {}
+    const container = document.getElementById("cyberguard-safety-bar-root");
+    if (container) {
+      container.remove();
+    }
+    const modal = document.getElementById("cyberg-modal");
+    if (modal) {
+      modal.remove();
+    }
+  }
+
+  function activateTabUI() {
+    if (isTabCurrentlyActive()) {
+      try {
+        document.documentElement.setAttribute("data-cybershield-active", "true");
+      } catch {}
+    } else {
+      deactivateTabUI();
+    }
+  }
 
   // Request initial state from service worker
   chrome.runtime.sendMessage({ type: "REQUEST_STATE" });
 
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || document.hidden) {
+      isTabMonitoringActive = false;
+      clearPendingTimeouts();
+      deactivateTabUI();
+    }
+  });
+
+  window.addEventListener("blur", () => {
+    if (document.visibilityState !== "visible" || document.hidden) {
+      isTabMonitoringActive = false;
+      clearPendingTimeouts();
+      deactivateTabUI();
+    }
+  });
+
+  window.addEventListener("pagehide", () => {
+    isTabMonitoringActive = false;
+    clearPendingTimeouts();
+    deactivateTabUI();
+  });
+
 function sendContentEvent(eventType: string, context: any = {}, triggerScan: boolean = false, confidence: number = 1.0) {
+  // CRITICAL: An inactive tab must NEVER send threat events or trigger scans
+  if (!isTabCurrentlyActive()) {
+    return;
+  }
+
   chrome.runtime.sendMessage({
     type: "CONTENT_EVENT",
     eventType,
@@ -16,7 +92,7 @@ function sendContentEvent(eventType: string, context: any = {}, triggerScan: boo
     pageTitle: document.title,
     pageText: document.body ? document.body.innerText.slice(0, 20000) : "",
     context,
-    triggerScan,
+    triggerScan: isTabCurrentlyActive() && triggerScan,
     confidence
   });
 }
@@ -24,17 +100,22 @@ function sendContentEvent(eventType: string, context: any = {}, triggerScan: boo
 // SPA Content Hydration Sensor
 // Send initial content, then rescan at 3000ms and 6000ms, and on major DOM changes
 function captureAndSendContent(triggerScan = false) {
+  if (!isTabCurrentlyActive()) return;
+
   chrome.storage.local.get(["userIdentity", "isOnboarded"], (data) => {
-    if (!data.userIdentity || !data.userIdentity.email || !data.isOnboarded) {
-      return; // Do not scan until user completes Google Auth and Profile Setup
+    if (!data.userIdentity || !data.userIdentity.email || !data.isOnboarded || !isTabCurrentlyActive()) {
+      return; // Do not scan until user completes Google Auth and tab is actively monitored
     }
     const currentUrl = window.location.href.toLowerCase();
+    const hostname = window.location.hostname.toLowerCase();
+    const isSearchEngine = hostname.includes("google.") || hostname.includes("bing.com") || hostname.includes("duckduckgo.") || hostname.includes("yahoo.com");
+
     const bettingKeywords = [
       "1xbet", "1xlite", "1x", "betting", "bet", "casino", "gambling", "slots", "poker", 
       "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "bet24", "betway",
       "dafabet", "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet"
     ];
-    const isBetting = bettingKeywords.some(kw => currentUrl.includes(kw));
+    const isBetting = !isSearchEngine && bettingKeywords.some(kw => currentUrl.includes(kw));
 
     if (isBetting || currentUrl.includes('/demo/betting')) {
       sendContentEvent("DEMO_TRIGGER", { type: "ILLEGAL_BETTING" }, true, 1.0);
@@ -53,9 +134,16 @@ function captureAndSendContent(triggerScan = false) {
   });
 }
 
-setTimeout(() => captureAndSendContent(true), 1000);
-setTimeout(() => captureAndSendContent(true), 3000);
-setTimeout(() => captureAndSendContent(true), 6000);
+// Listen for authentication or onboarding completion in storage and immediately capture content if active
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && (changes.isOnboarded || changes.userIdentity || changes.monitoringEnabled)) {
+    chrome.storage.local.get(["isOnboarded", "userIdentity", "monitoringEnabled"], (d) => {
+      if (d.isOnboarded && d.userIdentity?.email && d.monitoringEnabled !== false && isTabMonitoringActive) {
+        captureAndSendContent(true);
+      }
+    });
+  }
+});
 
 // Pre-Interaction / Click-Interception Sensing
 let lastMouseOver = 0;
@@ -146,29 +234,74 @@ let latestSessionId = "N/A";
 let latestTraces: any[] = [];
 let debugMode = false; // Disabled by default so it doesn't show on every page load
 
-chrome.runtime.onMessage.addListener((message) => {
-  if (message.type === "STATE_UPDATE") {
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message.type === "PING") {
+    sendResponse({ pong: true, active: isTabCurrentlyActive() });
+    return true;
+  } else if (message.type === "START_MONITORING") {
+    if (document.visibilityState !== "visible" || document.hidden) {
+      isTabMonitoringActive = false;
+      clearPendingTimeouts();
+      deactivateTabUI();
+      sendResponse({ success: false, reason: "tab_not_visible" });
+      return true;
+    }
+    console.log("[CyberShield] Tab monitoring ACTIVATED");
+    isTabMonitoringActive = true;
+    activateTabUI();
+    if (message.riskState) {
+      renderSafetyBar(message.riskState, message.result, message.referenceId, message);
+    }
+    scheduleHydrationScans();
+    captureAndSendContent(true);
+    sendResponse({ success: true });
+    return true;
+  } else if (message.type === "STOP_MONITORING") {
+    console.log("[CyberShield] Tab monitoring DEACTIVATED");
+    isTabMonitoringActive = false;
+    clearPendingTimeouts();
+    deactivateTabUI();
+    sendResponse({ success: true });
+    return true;
+  } else if (message.type === "TRIGGER_CAPTURE") {
+    if (isTabCurrentlyActive()) {
+      captureAndSendContent(true);
+    }
+    sendResponse({ success: true });
+    return true;
+  } else if (message.type === "STATE_UPDATE") {
+     if (!isTabCurrentlyActive()) {
+       deactivateTabUI();
+       return;
+     }
      if (message.sessionId) latestSessionId = message.sessionId;
      if (message.error) {
        alert(`⚠️ CyberGuard Portal Verification Error:\n\n${message.error}`);
      }
      renderSafetyBar(message.riskState, message.result, message.referenceId, message);
+     sendResponse({ success: true });
+     return true;
   } else if (message.type === "RESULT") {
-    if (message.sessionId) latestSessionId = message.sessionId;
-    
-    // Auto-maximize if it's a threat
-    if (message.riskState && message.riskState !== "SAFE" && message.riskState !== "SCANNING" && message.riskState !== "UNKNOWN") {
-      isMinimized = false; 
-    }
-    
-    renderSafetyBar(message.riskState, message.result, message.reference);
+     if (!isTabCurrentlyActive()) {
+       deactivateTabUI();
+       return;
+     }
+     if (message.sessionId) latestSessionId = message.sessionId;
+     
+     // Auto-maximize if it's a threat
+     if (message.riskState && message.riskState !== "SAFE" && message.riskState !== "SCANNING" && message.riskState !== "UNKNOWN") {
+       isMinimized = false; 
+     }
+     
+     renderSafetyBar(message.riskState, message.result, message.reference);
   } else if (message.type === "ERROR") {
-    // Show a small error state if needed, or keep safe.
-    renderSafetyBar("SAFE", { category: "ANALYSIS_UNAVAILABLE", confidence: 0, signals: [{description: "Analysis Unavailable: " + message.error}] });
+     if (isTabMonitoringActive) {
+       renderSafetyBar("SAFE", { category: "ANALYSIS_UNAVAILABLE", confidence: 0, signals: [{description: "Analysis Unavailable: " + message.error}] });
+     }
   } else if (message.type === "DEBUG_TRACE") {
     latestTraces.push(message);
     if (latestTraces.length > 5) latestTraces.shift();
-    if (debugMode) renderSafetyBar(document.getElementById("cyberguard-safety-bar-root")?.getAttribute("data-state") || "SAFE");
+    if (debugMode && isTabMonitoringActive) renderSafetyBar(document.getElementById("cyberguard-safety-bar-root")?.getAttribute("data-state") || "SAFE");
   }
 });
 
@@ -192,6 +325,7 @@ function setupDraggable(container: HTMLElement) {
     container.style.right = 'auto';
     container.style.left = `${x}px`;
     container.style.top = `${y}px`;
+    container.style.top = `${y}px`;
   });
 
   document.addEventListener("mouseup", () => {
@@ -208,20 +342,28 @@ function setupDraggable(container: HTMLElement) {
 }
 
 function renderSafetyBar(state: string, result?: any, referenceId?: string, msg?: any) {
+  if (!isTabCurrentlyActive()) {
+    deactivateTabUI();
+    return;
+  }
   if (window.location.pathname.includes('/auth/extension-login')) {
     return;
   }
   chrome.storage.local.get(["userIdentity", "isOnboarded"], (data) => {
-    if (!data.userIdentity || !data.isOnboarded) {
-      const existing = document.getElementById("cyberguard-safety-bar-root");
-      if (existing) existing.remove();
+    if (!data.userIdentity || !data.isOnboarded || !isTabCurrentlyActive()) {
+      deactivateTabUI();
       return;
     }
     renderSafetyBarInternal(state, result, referenceId, msg);
+    activateTabUI();
   });
 }
 
 function renderSafetyBarInternal(state: string, result?: any, referenceId?: string, msg?: any) {
+  if (!isTabCurrentlyActive()) {
+    deactivateTabUI();
+    return;
+  }
   let container = document.getElementById("cyberguard-safety-bar-root");
   if (!container) {
     container = document.createElement("div");
@@ -337,13 +479,13 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   } else if (effectiveState === "REPORT_SENDING") {
     icon = "📤";
     title = "Dispatching Official Report via Gmail...";
-    sub = "Transmitting to nodal emails (report-cybercrime@gov.in, incident@cert-in.org.in)...";
+    sub = "Transmitting to praneeth743x@gmail.com via Gmail...";
     barClass = "cg-bar-scanning";
     actions = `<span style="font-size:11px; font-weight:700; color:#f59e0b; padding:4px 8px; background:rgba(245,158,11,0.15); border-radius:6px;">Step 2/3: Transmitting</span>`;
   } else if (effectiveState === "REPORT_SUCCESS" || effectiveState === "REPORTED") {
     icon = "✅";
     title = "Official Incident Report Dispatched!";
-    sub = msg?.recipients ? `Delivered to: ${msg.recipients.join(", ")} via Gmail` : "Delivered to Official Cybercrime Nodal Officers & CERT-In via Gmail.";
+    sub = msg?.recipients ? `Delivered to: ${msg.recipients.join(", ")} via Gmail` : "Delivered to praneeth743x@gmail.com via Gmail.";
     barClass = "cg-bar-reported";
     actions = `<span style="font-size:11px; font-weight:700; color:#10b981; padding:4px 8px; background:rgba(16,185,129,0.15); border-radius:6px;">Report Dispatched ✓</span>`;
   } else if (effectiveState === "REPORT_FAILED") {
@@ -406,7 +548,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
       if (detailsBtn) {
         e.preventDefault();
         e.stopPropagation();
-        alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ILLEGAL BETTING / GAMBLING\nStatus: WARNING - Prohibited under Public Gambling Act & IT Rules.\nAction: Instant Email Evidence Dispatch to Official Cyber Crime Authorities & CERT-In via Gmail.`);
+        alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ILLEGAL BETTING / GAMBLING\nStatus: WARNING - Prohibited under Public Gambling Act & IT Rules.\nAction: Instant Email Evidence Dispatch to praneeth743x@gmail.com via Gmail.`);
         return;
       }
     }, true);

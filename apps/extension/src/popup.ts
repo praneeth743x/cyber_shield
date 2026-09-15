@@ -15,7 +15,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const reportingConfigBadge = document.getElementById("reportingConfigBadge") as HTMLElement;
   const protectionToggle = document.getElementById("protectionToggle") as HTMLInputElement;
 
-  const BACKEND_URL = "http://localhost:3000";
+  const BACKEND_URL = "https://cyber-shield-web-seven.vercel.app";
 
   function checkState() {
     chrome.storage.local.get(["userIdentity", "userProfile", "isOnboarded"], (data) => {

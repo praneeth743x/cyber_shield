@@ -24,12 +24,40 @@ const THREAT_RULES = [
   { terms: ["guaranteed return", "unregistered broker", "bitcoin multiplier"], risk: "HIGH" }
 ];
 
+const KNOWN_SAFE_DOMAINS = [
+  "bbc.com", "bbc.co.uk", "wikipedia.org", "google.com", "google.co.in", 
+  "nytimes.com", "cnn.com", "reuters.com", "bloomberg.com", "theguardian.com", 
+  "youtube.com", "github.com", "stackoverflow.com", "gov.in", "nic.in",
+  "microsoft.com", "apple.com", "amazon.com", "facebook.com", "x.com", "twitter.com", "reddit.com",
+  "britannica.com", "wikimedia.org", "unsplash.com", "cloudfront.net"
+];
+
+const BETTING_PLATFORM_PATTERNS = [
+  "1xlite", "1xbet", "1x", "betting", "bet", "casino", "gambling", "slots", "poker", 
+  "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "bet24", "betway",
+  "dafabet", "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet",
+  "playinexch", "casinoclub", "win55"
+];
+
 export function generateSignals(session: any): DetectionResult {
   const signals: Signal[] = [];
   
   if (!session || !session.events) {
     return { signals, preliminaryRisk: "LOW", category: "UNKNOWN" };
   }
+
+  let hostname = "";
+  let urlPath = "";
+  try {
+    if (session.currentUrl) {
+      const u = new URL(session.currentUrl);
+      hostname = u.hostname.toLowerCase();
+      urlPath = u.pathname.toLowerCase();
+    }
+  } catch {}
+
+  const isMediaFile = /\.(jpg|jpeg|png|gif|webp|svg|avif|mp4|webm)$/i.test(urlPath);
+  const isKnownSafeDomain = isMediaFile || KNOWN_SAFE_DOMAINS.some(d => hostname === d || hostname.endsWith("." + d));
 
   const events = session.events || [];
   
@@ -41,17 +69,19 @@ export function generateSignals(session: any): DetectionResult {
   let maxRiskConf = 0;
   let riskClassification: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" = "LOW";
 
-  if (hasRedirects >= 3) {
-    signals.push({ type: "RAPID_CROSS_DOMAIN_REDIRECT", source: "backend", timestamp: Date.now(), confidence: 0.8, evidence: { hops: hasRedirects }, sessionId: session.sessionId || "", documentId: session.currentDocumentId || "", signalId: "sig_" + Date.now(), category: "UNAUTHORIZED_REDIRECT", description: `Excessive redirect chain (${hasRedirects} hops).` } as Signal);
-    maxRiskConf = Math.max(maxRiskConf, 0.8);
-  }
-  if (hasSuspiciousForms) {
-    signals.push({ type: "SUSPICIOUS_FORM_INJECTION", source: "backend", timestamp: Date.now(), confidence: 0.7, evidence: {}, sessionId: session.sessionId || "", documentId: session.currentDocumentId || "", signalId: "sig_" + Date.now(), category: "PHISHING", description: "Suspicious form elements detected." } as Signal);
-    maxRiskConf = Math.max(maxRiskConf, 0.7);
-  }
-  if (hasDownloads) {
-    signals.push({ type: "AUTOMATIC_DOWNLOAD", source: "backend", timestamp: Date.now(), confidence: 0.9, evidence: {}, sessionId: session.sessionId || "", documentId: session.currentDocumentId || "", signalId: "sig_" + Date.now(), category: "MALWARE", description: "Unexpected download initiated." } as Signal);
-    maxRiskConf = Math.max(maxRiskConf, 0.9);
+  if (!isKnownSafeDomain) {
+    if (hasRedirects >= 3) {
+      signals.push({ type: "RAPID_CROSS_DOMAIN_REDIRECT", source: "backend", timestamp: Date.now(), confidence: 0.8, evidence: { hops: hasRedirects }, sessionId: session.sessionId || "", documentId: session.currentDocumentId || "", signalId: "sig_" + Date.now(), category: "UNAUTHORIZED_REDIRECT", description: `Excessive redirect chain (${hasRedirects} hops).` } as Signal);
+      maxRiskConf = Math.max(maxRiskConf, 0.8);
+    }
+    if (hasSuspiciousForms) {
+      signals.push({ type: "SUSPICIOUS_FORM_INJECTION", source: "backend", timestamp: Date.now(), confidence: 0.7, evidence: {}, sessionId: session.sessionId || "", documentId: session.currentDocumentId || "", signalId: "sig_" + Date.now(), category: "PHISHING", description: "Suspicious form elements detected." } as Signal);
+      maxRiskConf = Math.max(maxRiskConf, 0.7);
+    }
+    if (hasDownloads) {
+      signals.push({ type: "AUTOMATIC_DOWNLOAD", source: "backend", timestamp: Date.now(), confidence: 0.9, evidence: {}, sessionId: session.sessionId || "", documentId: session.currentDocumentId || "", signalId: "sig_" + Date.now(), category: "MALWARE", description: "Unexpected download initiated." } as Signal);
+      maxRiskConf = Math.max(maxRiskConf, 0.9);
+    }
   }
 
   // 2. SEMANTIC CONTENT ANALYSIS
@@ -78,14 +108,19 @@ export function generateSignals(session: any): DetectionResult {
   let maxCatScore = 0;
   
   for (const [cat, score] of Object.entries(categoryScores)) {
-    // Threshold for category classification is raised to 4. 
-    // This requires at least one core keyword (weight 3) AND one secondary keyword (weight 1),
-    // OR multiple core keywords. This prevents a single word like 'betting' in the title 
-    // from instantly classifying a generic page.
     if (score >= 4 && score > maxCatScore) { 
       maxCatScore = score;
       finalCat = cat as Category;
     }
+  }
+
+  // Domain pattern match for actual betting platforms
+  const fullUrl = (session.currentUrl || "").toLowerCase();
+  const isBettingPlatformDomain = BETTING_PLATFORM_PATTERNS.some(p => hostname.includes(p) || fullUrl.includes(p));
+  if (isBettingPlatformDomain) {
+    finalCat = "BETTING_GAMBLING";
+    maxCatScore = Math.max(maxCatScore, 10);
+    maxRiskConf = Math.max(maxRiskConf, 0.95);
   }
 
   if (finalCat !== "UNKNOWN") {
@@ -99,28 +134,38 @@ export function generateSignals(session: any): DetectionResult {
         documentId: session.currentDocumentId || "unknown",
         signalId: "sig_" + Math.random().toString(36).substring(2, 10),
         category: finalCat,
-        description: `Semantic analysis indicates ${finalCat.toLowerCase().replace(/_/g, " ")}.`,
+        description: `Content pattern matched category ${finalCat.toLowerCase().replace(/_/g, " ")}.`,
         metadata: {}
       } as Signal);
+
+     // Only elevate risk if NOT a known safe domain AND (is a betting platform OR has transactional gambling terms)
+     if (!isKnownSafeDomain) {
+       const hasTransactionalTerms = ["deposit", "withdrawal", "register", "signup bonus", "win real cash", "play now"].some(t => haystack.includes(t));
+       if (isBettingPlatformDomain || (finalCat === "BETTING_GAMBLING" && hasTransactionalTerms) || finalCat === "PHISHING" || finalCat === "MALWARE") {
+         maxRiskConf = Math.max(maxRiskConf, 0.88);
+       }
+     }
   }
 
   // 3. THREAT CONTENT ANALYSIS (Phishing/Scam/Malware words)
-  for (const rule of THREAT_RULES) {
-    if (rule.terms.some(t => haystack.includes(t.toLowerCase()))) {
-      const conf = rule.risk === "CRITICAL" ? 0.9 : 0.8;
-      maxRiskConf = Math.max(maxRiskConf, conf);
-      signals.push({
-        type: "THREAT_KEYWORD_MATCH",
-        source: "backend-detection",
-        timestamp: Date.now(),
-        confidence: conf,
-        evidence: { matched: true },
-        sessionId: session.sessionId || "unknown",
-        documentId: session.currentDocumentId || "unknown",
-        signalId: "sig_" + Math.random().toString(36).substring(2, 10),
-        description: `High-risk semantic patterns detected.`,
-        metadata: {}
-      } as Signal);
+  if (!isKnownSafeDomain) {
+    for (const rule of THREAT_RULES) {
+      if (rule.terms.some(t => haystack.includes(t.toLowerCase()))) {
+        const conf = rule.risk === "CRITICAL" ? 0.9 : 0.8;
+        maxRiskConf = Math.max(maxRiskConf, conf);
+        signals.push({
+          type: "THREAT_KEYWORD_MATCH",
+          source: "backend-detection",
+          timestamp: Date.now(),
+          confidence: conf,
+          evidence: { matched: true },
+          sessionId: session.sessionId || "unknown",
+          documentId: session.currentDocumentId || "unknown",
+          signalId: "sig_" + Math.random().toString(36).substring(2, 10),
+          description: `High-risk semantic patterns detected.`,
+          metadata: {}
+        } as Signal);
+      }
     }
   }
 

@@ -94,29 +94,38 @@ export class NCRPSubmissionStateMachine {
     };
   }
 
-  public verifyOTPAndSubmit(userOTP: string): { success: boolean; referenceId?: string; error?: string } {
-    if (this.currentState !== "REPORT_OTP_REQUIRED") {
+  public verifyOTPAndSubmit(userOTP: string, realReferenceId?: string): { success: boolean; referenceId?: string; error?: string } {
+    if (this.currentState !== "REPORT_OTP_REQUIRED" && this.currentState !== "REPORT_PORTAL_AUTH_REQUIRED") {
       return { success: false, error: `Cannot verify OTP in state ${this.currentState}` };
     }
 
-    // STRICT PRIVACY RULE: Never log, store, or externalize userOTP value!
     if (!userOTP || userOTP.trim().length < 4) {
       this.currentState = "REPORT_OTP_FAILED";
-      return { success: false, error: "Invalid OTP provided. Please re-enter." };
+      return { success: false, error: "Verification required on the official National Cyber Crime Reporting Portal." };
     }
 
     this.currentState = "REPORT_OTP_VERIFIED";
     this.currentState = "REPORT_SUBMITTING";
 
-    // Simulate official NCRP portal submission & reference generation
-    const randomSuffix = Math.floor(100000 + Math.random() * 900000);
-    this.referenceId = `NCRP-2026-${randomSuffix}`;
-    this.currentState = "REPORT_SUBMITTED";
+    if (realReferenceId && realReferenceId.trim()) {
+      this.referenceId = realReferenceId.trim();
+      this.currentState = "REPORT_SUBMITTED";
+      return {
+        success: true,
+        referenceId: this.referenceId
+      };
+    }
 
+    // Hand-off state if awaiting official portal confirmation
     return {
       success: true,
-      referenceId: this.referenceId
+      referenceId: undefined
     };
+  }
+
+  public setOfficialReference(officialRef: string): void {
+    this.referenceId = officialRef;
+    this.currentState = "REPORT_SUBMITTED";
   }
 
   public getReferenceId(): string | undefined {

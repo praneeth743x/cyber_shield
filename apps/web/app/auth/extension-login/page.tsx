@@ -1,17 +1,46 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useState, Suspense, ChangeEvent } from "react";
 import { useSearchParams } from "next/navigation";
 
 function ExtensionLoginContent() {
   const searchParams = useSearchParams();
   const extId = searchParams.get("extId");
+  
+  const [step, setStep] = useState<"GOOGLE_AUTH" | "PROFILE_SETUP" | "SUCCESS">("GOOGLE_AUTH");
   const [status, setStatus] = useState("Waiting for Google Sign-In...");
   const [error, setError] = useState<string | null>(null);
 
+  const [user, setUser] = useState<{ email: string; name?: string; image?: string; sub?: string } | null>(null);
+
+  // Profile Form States
+  const [title, setTitle] = useState("Mr.");
+  const [fullName, setFullName] = useState("");
+  const [mobileNumber, setMobileNumber] = useState("");
+  const [dob, setDob] = useState("");
+  const [gender, setGender] = useState("Male");
+  const [email, setEmail] = useState("");
+  const [relationship, setRelationship] = useState("Father");
+  const [relativeName, setRelativeName] = useState("");
+
+  const [houseNo, setHouseNo] = useState("");
+  const [street, setStreet] = useState("");
+  const [colony, setColony] = useState("");
+  const [city, setCity] = useState("");
+  const [tehsil, setTehsil] = useState("");
+  const [stateUT, setStateUT] = useState("");
+  const [district, setDistrict] = useState("");
+  const [policeStation, setPoliceStation] = useState("");
+  const [pincode, setPincode] = useState("");
+
+  const [victimRelation, setVictimRelation] = useState("Self");
+  const [nationalIdType, setNationalIdType] = useState("Aadhaar Card");
+  const [nationalIdDoc, setNationalIdDoc] = useState<{ fileName: string; fileData: string; sizeBytes: number } | null>(null);
+  const [isGmailAuthorized, setIsGmailAuthorized] = useState(true);
+
   useEffect(() => {
     if (!extId) {
-      setError("Extension ID is missing. Please initiate login from the CyberGuard extension.");
+      setError("Extension ID is missing. Please initiate setup from the CyberGuard extension icon.");
       return;
     }
 
@@ -36,15 +65,16 @@ function ExtensionLoginContent() {
     document.body.appendChild(script);
 
     return () => {
-      document.body.removeChild(script);
+      if (document.body.contains(script)) {
+        document.body.removeChild(script);
+      }
     };
   }, [extId]);
 
   const handleCredentialResponse = async (response: any) => {
-    setStatus("Authenticating with CyberGuard server...");
+    setStatus("Verifying Google account...");
     
     try {
-      // Decode JWT to get user info locally
       const base64Url = response.credential.split('.')[1];
       const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
       const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
@@ -52,10 +82,19 @@ function ExtensionLoginContent() {
       }).join(''));
 
       const decoded = JSON.parse(jsonPayload);
-      console.log("Decoded Google JWT:", decoded);
+      const googleUser = {
+        sub: decoded.sub,
+        email: decoded.email,
+        name: decoded.name,
+        image: decoded.picture
+      };
+      
+      setUser(googleUser);
+      setFullName(decoded.name || "");
+      setEmail(decoded.email || "");
 
-      // Sync with our backend
-      const res = await fetch("/api/user/auth", {
+      // Sync user with backend
+      await fetch("/api/user/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -66,54 +105,338 @@ function ExtensionLoginContent() {
         })
       });
 
-      const data = await res.json();
-      
-      if (data.success && data.user) {
-        setStatus("Success! Sending credentials to extension...");
-        
-        // Send message to extension using externally_connectable
-        const w = window as any;
-        if (w.chrome && w.chrome.runtime && w.chrome.runtime.sendMessage) {
-          w.chrome.runtime.sendMessage(
-            extId!, 
-            { type: "AUTH_SUCCESS", user: data.user },
-            (extResponse: any) => {
-              if (w.chrome.runtime.lastError) {
-                console.error("Extension communication error:", w.chrome.runtime.lastError);
-                setStatus("Successfully authenticated! You can now close this tab and return to the extension.");
-              } else {
-                setStatus("Successfully connected! Closing tab...");
-                setTimeout(() => window.close(), 1500);
-              }
-            }
-          );
-        } else {
-          setStatus("Successfully authenticated! You can now close this tab and return to the extension.");
-        }
-      } else {
-        setError(data.error || "Failed to sync user with backend");
-      }
+      // Move to Step 2: Citizen Profile Setup on the WEB PAGE
+      setStep("PROFILE_SETUP");
+      setStatus("Google Authentication Verified! Please complete your Citizen Reporting Profile below.");
     } catch (err: any) {
       console.error(err);
-      setError(err.message || "An error occurred during authentication.");
+      setError(err.message || "An error occurred during Google authentication.");
     }
   };
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'system-ui, sans-serif', backgroundColor: '#0f172a', color: '#f8fafc' }}>
-      <div style={{ background: 'rgba(30, 41, 59, 0.7)', padding: '40px', borderRadius: '12px', textAlign: 'center', border: '1px solid rgba(255,255,255,0.1)', maxWidth: '400px' }}>
-        <h1 style={{ margin: '0 0 16px 0', fontSize: '24px' }}>CyberGuard Connect</h1>
-        
-        {error ? (
-          <div style={{ color: '#ef4444', marginBottom: '20px', padding: '10px', background: 'rgba(239, 68, 68, 0.1)', borderRadius: '6px' }}>
-            {error}
-          </div>
-        ) : (
-          <p style={{ color: '#94a3b8', marginBottom: '24px' }}>{status}</p>
-        )}
+  const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
 
-        <div id="google-signin-button" style={{ display: 'flex', justifyContent: 'center', minHeight: '44px' }}></div>
-      </div>
+    const validTypes = ["application/pdf", "image/jpeg", "image/jpg", "image/png"];
+    if (!validTypes.includes(file.type)) {
+      setError("Invalid National ID format. Permitted: PDF, JPEG, PNG.");
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setError("National ID file size exceeds 5MB limit.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setNationalIdDoc({
+        fileName: file.name,
+        fileData: reader.result as string,
+        sizeBytes: file.size
+      });
+      setError(null);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleProfileSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!fullName.trim()) {
+      setError("Full Name is required as per NCRP workflow.");
+      return;
+    }
+
+    const cleanedMobile = mobileNumber.replace(/\D/g, "");
+    if (!cleanedMobile || !/^[6-9]\d{9}$/.test(cleanedMobile)) {
+      setError("Please enter a valid 10-digit Indian Mobile Number.");
+      return;
+    }
+
+    if (!stateUT) {
+      setError("Please select your State or Union Territory.");
+      return;
+    }
+
+    if (pincode && !/^\d{6}$/.test(pincode)) {
+      setError("Please enter a valid 6-digit Pincode.");
+      return;
+    }
+
+    const profilePayload = {
+      title,
+      fullName: fullName.trim(),
+      mobileNumber: cleanedMobile,
+      dob,
+      gender,
+      email: email.trim() || user?.email,
+      relationship,
+      relativeName: relativeName.trim(),
+      houseNo: houseNo.trim(),
+      street: street.trim(),
+      colony: colony.trim(),
+      city: city.trim(),
+      tehsil: tehsil.trim(),
+      country: "India",
+      stateUT,
+      district: district.trim(),
+      policeStation: policeStation.trim(),
+      pincode: pincode.trim(),
+      victimRelation,
+      nationalIdType,
+      nationalIdDoc,
+      isOnboarded: true
+    };
+
+    setStatus("Saving Citizen Profile & Activating CyberGuard Protection...");
+
+    try {
+      // 1. Post profile to backend
+      await fetch("/api/user/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(profilePayload)
+      });
+
+      // 2. Save session for extension retrieval by extId
+      if (extId) {
+        await fetch("/api/user/extension-session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            extId,
+            user,
+            profile: profilePayload
+          })
+        });
+      }
+
+      // 2. Notify extension via externally_connectable
+      const w = window as any;
+      if (w.chrome && w.chrome.runtime && w.chrome.runtime.sendMessage && extId) {
+        w.chrome.runtime.sendMessage(
+          extId,
+          {
+            type: "ONBOARDING_COMPLETE",
+            user,
+            profile: profilePayload,
+            isOnboarded: true,
+            isGmailAuthorized
+          },
+          (res: any) => {
+            console.log("Extension activation response:", res);
+          }
+        );
+      }
+
+      setStep("SUCCESS");
+      setStatus("CyberGuard Protection Activated! Closing tab...");
+      setTimeout(() => {
+        window.close();
+      }, 2000);
+    } catch (err: any) {
+      setError(err.message || "Failed to save Citizen Profile.");
+    }
+  };
+
+  const statesList = [
+    "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", 
+    "Chandigarh", "Chhattisgarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Goa", 
+    "Gujarat", "Haryana", "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand", "Karnataka", 
+    "Kerala", "Ladakh", "Lakshadweep", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", 
+    "Mizoram", "Nagaland", "Odisha", "Puducherry", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", 
+    "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal"
+  ];
+
+  return (
+    <div style={{ minHeight: '100vh', backgroundColor: '#0f172a', color: '#f8fafc', fontFamily: 'system-ui, sans-serif', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '24px 16px' }}>
+      
+      {step === "GOOGLE_AUTH" && (
+        <div style={{ background: 'rgba(30, 41, 59, 0.8)', padding: '40px', borderRadius: '16px', textAlign: 'center', border: '1px solid rgba(255,255,255,0.1)', maxWidth: '440px', width: '100%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
+          <div style={{ width: '48px', height: '48px', background: 'linear-gradient(135deg, #2563eb, #3b82f6)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '24px', margin: '0 auto 16px auto' }}>
+            🛡️
+          </div>
+          <h1 style={{ margin: '0 0 8px 0', fontSize: '22px', fontWeight: 700 }}>CyberGuard Protection Setup</h1>
+          <p style={{ color: '#94a3b8', fontSize: '14px', marginBottom: '24px' }}>Step 1: Authenticate with Google to start your setup</p>
+          
+          {error && (
+            <div style={{ color: '#ef4444', marginBottom: '20px', padding: '12px', background: 'rgba(239, 68, 68, 0.1)', borderRadius: '8px', fontSize: '13px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
+              {error}
+            </div>
+          )}
+
+          <div id="google-signin-button" style={{ display: 'flex', justifyContent: 'center', minHeight: '44px' }}></div>
+        </div>
+      )}
+
+      {step === "PROFILE_SETUP" && (
+        <div style={{ background: 'rgba(30, 41, 59, 0.9)', padding: '32px', borderRadius: '16px', border: '1px solid rgba(255,255,255,0.1)', maxWidth: '720px', width: '100%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px', paddingBottom: '16px', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+            <div style={{ width: '40px', height: '40px', background: 'linear-gradient(135deg, #2563eb, #3b82f6)', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px' }}>
+              🛡️
+            </div>
+            <div>
+              <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>Citizen Reporting Profile Setup</h1>
+              <p style={{ margin: 0, fontSize: '12px', color: '#94a3b8' }}>Step 2: Enter official details for real NCRP incident report autofill</p>
+            </div>
+          </div>
+
+          {error && (
+            <div style={{ color: '#ef4444', marginBottom: '20px', padding: '12px', background: 'rgba(239, 68, 68, 0.1)', borderRadius: '8px', fontSize: '13px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleProfileSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            
+            {/* Section 1: Personal Details */}
+            <div>
+              <h3 style={{ fontSize: '14px', color: '#3b82f6', marginBottom: '12px', fontWeight: 600 }}>1. Personal Details</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '12px', marginBottom: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Title</label>
+                  <select value={title} onChange={e => setTitle(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }}>
+                    <option value="Mr.">Mr.</option>
+                    <option value="Mrs.">Mrs.</option>
+                    <option value="Ms.">Ms.</option>
+                    <option value="Dr.">Dr.</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Full Name (as per ID) *</label>
+                  <input type="text" value={fullName} onChange={e => setFullName(e.target.value)} required placeholder="Enter full legal name" style={{ width: '100%', padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>10-Digit Mobile *</label>
+                  <input type="tel" value={mobileNumber} onChange={e => setMobileNumber(e.target.value)} required placeholder="10-digit mobile" style={{ width: '100%', padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Date of Birth</label>
+                  <input type="date" value={dob} onChange={e => setDob(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Gender</label>
+                  <select value={gender} onChange={e => setGender(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }}>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Email ID</label>
+                  <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" style={{ width: '100%', padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Relative Type</label>
+                  <select value={relationship} onChange={e => setRelationship(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }}>
+                    <option value="Father">Father</option>
+                    <option value="Mother">Mother</option>
+                    <option value="Spouse">Spouse</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Relative Name</label>
+                  <input type="text" value={relativeName} onChange={e => setRelativeName(e.target.value)} placeholder="Father/Spouse Name" style={{ width: '100%', padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+                </div>
+              </div>
+            </div>
+
+            {/* Section 2: Present Address */}
+            <div>
+              <h3 style={{ fontSize: '14px', color: '#3b82f6', marginBottom: '12px', fontWeight: 600 }}>2. Present Address</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+                <input type="text" value={houseNo} onChange={e => setHouseNo(e.target.value)} placeholder="House/Flat No." style={{ padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+                <input type="text" value={street} onChange={e => setStreet(e.target.value)} placeholder="Street Name" style={{ padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+                <input type="text" value={colony} onChange={e => setColony(e.target.value)} placeholder="Colony / Area" style={{ padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+                <input type="text" value={city} onChange={e => setCity(e.target.value)} placeholder="City / Town" style={{ padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+                <input type="text" value={tehsil} onChange={e => setTehsil(e.target.value)} placeholder="Tehsil" style={{ padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+                <select value={stateUT} onChange={e => setStateUT(e.target.value)} required style={{ padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }}>
+                  <option value="">-- Select State/UT * --</option>
+                  {statesList.map(st => <option key={st} value={st}>{st}</option>)}
+                </select>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+                <input type="text" value={district} onChange={e => setDistrict(e.target.value)} placeholder="District" style={{ padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+                <input type="text" value={policeStation} onChange={e => setPoliceStation(e.target.value)} placeholder="Police Station" style={{ padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+                <input type="text" value={pincode} onChange={e => setPincode(e.target.value)} placeholder="6-Digit Pincode" style={{ padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }} />
+              </div>
+            </div>
+
+            {/* Section 3: National ID & Authorization */}
+            <div>
+              <h3 style={{ fontSize: '14px', color: '#3b82f6', marginBottom: '12px', fontWeight: 600 }}>3. Victim Relation & National ID</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Victim Relation</label>
+                  <select value={victimRelation} onChange={e => setVictimRelation(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }}>
+                    <option value="Self">Self</option>
+                    <option value="Parent">Parent</option>
+                    <option value="Spouse">Spouse</option>
+                    <option value="Child">Child</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>National ID Document Type</label>
+                  <select value={nationalIdType} onChange={e => setNationalIdType(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }}>
+                    <option value="Aadhaar Card">Aadhaar Card</option>
+                    <option value="PAN Card">PAN Card</option>
+                    <option value="Voter ID">Voter ID</option>
+                    <option value="Passport">Passport</option>
+                    <option value="Driving License">Driving License</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Upload National ID File (PDF/JPEG/PNG &lt; 5MB)</label>
+                <input type="file" accept=".pdf,image/jpeg,image/png" onChange={handleFileUpload} style={{ padding: '8px', borderRadius: '8px', background: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff', width: '100%' }} />
+                {nationalIdDoc && (
+                  <p style={{ color: '#10b981', fontSize: '12px', marginTop: '4px' }}>✓ {nationalIdDoc.fileName} ({Math.round(nationalIdDoc.sizeBytes / 1024)} KB) Ready</p>
+                )}
+              </div>
+            </div>
+
+            {/* Gmail Sending Authorization */}
+            <div style={{ padding: '16px', background: 'rgba(59, 130, 246, 0.1)', borderRadius: '10px', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}>
+                <input type="checkbox" checked={isGmailAuthorized} onChange={e => setIsGmailAuthorized(e.target.checked)} style={{ width: '18px', height: '18px' }} />
+                Authorize CyberGuard to send cybercrime incident evidence reports via Gmail
+              </label>
+              <p style={{ margin: '4px 0 0 28px', fontSize: '11px', color: '#94a3b8' }}>Only dispatches evidence files when you click [REPORT INCIDENT] on official portals.</p>
+            </div>
+
+            <button type="submit" style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'linear-gradient(135deg, #2563eb, #3b82f6)', color: '#fff', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer', boxShadow: '0 4px 14px rgba(37,99,235,0.4)', marginTop: '10px' }}>
+              Save Citizen Profile & Activate CyberGuard Protection 🛡️
+            </button>
+          </form>
+        </div>
+      )}
+
+      {step === "SUCCESS" && (
+        <div style={{ background: 'rgba(30, 41, 59, 0.9)', padding: '40px', borderRadius: '16px', textAlign: 'center', border: '1px solid rgba(16, 185, 129, 0.3)', maxWidth: '440px', width: '100%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
+          <div style={{ width: '56px', height: '56px', background: 'rgba(16, 185, 129, 0.2)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '28px', color: '#10b981', margin: '0 auto 16px auto', border: '1px solid #10b981' }}>
+            ✓
+          </div>
+          <h2 style={{ margin: '0 0 8px 0', fontSize: '22px', fontWeight: 700, color: '#10b981' }}>CyberGuard Activated!</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14px', marginBottom: '16px' }}>Your Citizen Profile is saved. CyberGuard live web threat detection is now active in your browser.</p>
+          <p style={{ color: '#64748b', fontSize: '12px' }}>Closing this tab in 2 seconds...</p>
+        </div>
+      )}
+
     </div>
   );
 }

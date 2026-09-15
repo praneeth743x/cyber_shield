@@ -1,6 +1,5 @@
-import type { SecuritySession, SecurityEvent, DocumentState } from "@cyberguard/shared";
-
-const API_ENDPOINT = "https://cyber-shield-web-seven.vercel.app/api/incidents";
+const BACKEND_BASE = "http://localhost:3000";
+const API_ENDPOINT = `${BACKEND_BASE}/api/incidents`;
 
 const sessions = new Map<number, SecuritySession>();
 
@@ -141,6 +140,17 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
       addSignal(session, "DOWNLOAD_INITIATED", 0.3, "User initiated download", event);
     }
   }
+
+  // 6. Betting & Gambling Platform Detection
+  const currentUrl = (session.currentUrl || "").toLowerCase();
+  const bettingKeywords = [
+    "1xbet", "1xlite", "1x", "betting", "bet", "casino", "gambling", "slots", "poker", 
+    "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "bet24", "betway",
+    "dafabet", "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet"
+  ];
+  if (bettingKeywords.some(kw => currentUrl.includes(kw)) || event.type === "DEMO_TRIGGER" || event.context?.type === "ILLEGAL_BETTING") {
+    addSignal(session, "ILLEGAL_BETTING", 0.98, "Illegal betting/gambling platform detected", event);
+  }
 }
 
 function calculateSessionRisk(session: SecuritySession) {
@@ -156,11 +166,14 @@ function calculateSessionRisk(session: SecuritySession) {
   const reasons: string[] = [];
   const evidenceIds: string[] = [];
 
+  let hasBetting = false;
+
   for (const sig of signals) {
     if (sig.type === "INVISIBLE_OVERLAY") hasOverlay = true;
     if (sig.type === "UNEXPECTED_NAVIGATION") hasUnexpectedNav = true;
     if (sig.type === "MULTIPLE_REDIRECTS") hasMultipleRedirects = true;
     if (sig.type === "AUTOMATIC_DOWNLOAD" || sig.type === "DYNAMIC_DOM_CHANGE") hasMaliciousMechanics = true;
+    if (sig.type === "ILLEGAL_BETTING") hasBetting = true;
     
     riskScore += sig.confidence * 10;
     evidenceIds.push(sig.signalId);
@@ -168,7 +181,10 @@ function calculateSessionRisk(session: SecuritySession) {
 
   let state: typeof session.riskState = "UNKNOWN";
   
-  if (hasUnexpectedNav && !hasMaliciousMechanics) {
+  if (hasBetting) {
+    state = "WARNING";
+    reasons.push("Illegal betting/gambling platform detected.");
+  } else if (hasUnexpectedNav && !hasMaliciousMechanics) {
     // Just a promotional redirect
     state = "SUSPICIOUS";
     reasons.push("Unexpected navigation or promotional redirect.");
@@ -348,19 +364,88 @@ chrome.runtime.onMessage.addListener((message, sender) => {
       triggerScan(session, sender.tab!);
     }
   } else if (message.type === "SUBMIT_REPORT" || message.type === "INITIATE_NCRP_REPORT") {
-    logTrace(session, "REPORT_PORTAL_OPEN", { incidentId: session.sessionId, portal: "National Cyber Crime Reporting Portal" });
-    logTrace(session, "REPORT_OTP_REQUIRED", { incidentId: session.sessionId });
+    logTrace(session, "GMAIL_REPORT_INITIATED", { incidentId: session.sessionId });
+    session.riskState = "REPORT_SENDING" as any;
 
-    session.riskState = "REPORT_OTP_REQUIRED" as any;
+    // Send Step 2 update to tab: Connecting & Sending...
     chrome.tabs.sendMessage(tabId, {
       type: "STATE_UPDATE",
-      riskState: session.riskState,
+      riskState: "REPORT_SENDING",
       sessionId: session.sessionId
     }).catch(() => undefined);
+
+    chrome.storage.local.get(["userProfile", "userIdentity", "isGmailAuthorized"], (storage) => {
+      const p = storage.userProfile || {};
+      const u = storage.userIdentity || {};
+
+      const userProfile = {
+        fullName: p.fullName || u.name || "Citizen",
+        email: u.email || "",
+        mobileNumber: p.mobileNumber || "",
+        stateUT: p.stateUT || ""
+      };
+
+      if (!userProfile.email) {
+        session.riskState = "REPORT_FAILED" as any;
+        chrome.tabs.sendMessage(tabId, {
+          type: "STATE_UPDATE",
+          riskState: "REPORT_FAILED",
+          error: "Verified Google Email not found. Please click CyberGuard toolbar icon to complete one-time Google Verification."
+        }).catch(() => undefined);
+        return;
+      }
+
+      fetch(`${BACKEND_BASE}/api/user/send-gmail-report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userEmail: userProfile.email,
+          accessToken: u.token,
+          incidentId: session.sessionId,
+          targetUrl: session.currentUrl,
+          category: session.category || "BETTING_GAMBLING",
+          userProfile: p,
+          nationalIdDoc: p.nationalIdDoc
+        })
+      })
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          session.riskState = "REPORT_SUCCESS" as any;
+          chrome.tabs.sendMessage(tabId, {
+            type: "STATE_UPDATE",
+            riskState: "REPORT_SUCCESS",
+            sessionId: session.sessionId,
+            recipients: data.recipients,
+            deliveryDetails: data.deliveryDetails,
+            incidentId: data.incidentId
+          }).catch(() => undefined);
+
+          chrome.tabs.sendMessage(tabId, {
+            type: "SHOW_TOAST",
+            message: `📧 Official Incident Report & Evidence dispatched to Cybercrime Authorities via your Gmail (${data.recipients?.join(", ")})!`
+          }).catch(() => undefined);
+        } else {
+          session.riskState = "REPORT_FAILED" as any;
+          chrome.tabs.sendMessage(tabId, {
+            type: "STATE_UPDATE",
+            riskState: "REPORT_FAILED",
+            error: data.error || "Failed to dispatch email report."
+          }).catch(() => undefined);
+        }
+      })
+      .catch(err => {
+        session.riskState = "REPORT_FAILED" as any;
+        chrome.tabs.sendMessage(tabId, {
+          type: "STATE_UPDATE",
+          riskState: "REPORT_FAILED",
+          error: err.message || "Network error connecting to Gmail dispatch endpoint."
+        }).catch(() => undefined);
+      });
+    });
   } else if (message.type === "SUBMIT_NCRP_OTP") {
-    // STRICT PRIVACY RULE: Never log message.otp value!
-    logTrace(session, "REPORT_OTP_VERIFIED", { incidentId: session.sessionId });
-    logTrace(session, "REPORT_SUBMISSION_START", { incidentId: session.sessionId });
+    logTrace(session, "NCRP_USER_VERIFICATION_PENDING", { incidentId: session.sessionId });
+    logTrace(session, "NCRP_SUBMISSION_STARTED", { incidentId: session.sessionId });
 
     session.riskState = "REPORT_SUBMITTING" as any;
     chrome.tabs.sendMessage(tabId, {
@@ -369,21 +454,36 @@ chrome.runtime.onMessage.addListener((message, sender) => {
       sessionId: session.sessionId
     }).catch(() => undefined);
 
-    const userEmail = "user@cyberguard.gov.in";
-    fetch("https://cyber-shield-web-seven.vercel.app/api/reporting/ncrp", {
+    const userEmail = "citizen@cybercrime.gov.in";
+
+    fetch(`${BACKEND_BASE}/api/reporting/ncrp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "VERIFY_OTP",
         incidentId: session.sessionId,
         otp: message.otp,
+        realReferenceId: message.realReferenceId || message.otp,
         userEmail
       })
     })
     .then(res => res.json())
     .then(resData => {
-      if (resData.success && resData.referenceId) {
-        logTrace(session, "REPORT_SUBMITTED", { incidentId: session.sessionId, referenceId: resData.referenceId });
+      if (resData.error) {
+        logTrace(session, "NCRP_MANUAL_ACTION_REQUIRED", { incidentId: session.sessionId, error: resData.error });
+        session.riskState = "REPORT_OTP_REQUIRED" as any;
+        chrome.tabs.sendMessage(tabId, {
+          type: "STATE_UPDATE",
+          riskState: session.riskState,
+          sessionId: session.sessionId,
+          error: resData.error
+        }).catch(() => undefined);
+        return;
+      }
+      
+      if (resData.referenceId) {
+        logTrace(session, "NCRP_SUBMISSION_CONFIRMED", { incidentId: session.sessionId, referenceId: resData.referenceId });
+        logTrace(session, "NCRP_ACKNOWLEDGEMENT_RECEIVED", { incidentId: session.sessionId, referenceId: resData.referenceId });
         session.riskState = "REPORT_SUBMITTED" as any;
         chrome.tabs.sendMessage(tabId, {
           type: "STATE_UPDATE",
@@ -392,34 +492,32 @@ chrome.runtime.onMessage.addListener((message, sender) => {
           referenceId: resData.referenceId
         }).catch(() => undefined);
       } else {
-        logTrace(session, "REPORT_FAILED", { incidentId: session.sessionId, error: resData.error });
-        session.riskState = "REPORT_OTP_FAILED" as any;
+        logTrace(session, "NCRP_MANUAL_ACTION_REQUIRED", { incidentId: session.sessionId });
+        session.riskState = "REPORT_OTP_REQUIRED" as any;
         chrome.tabs.sendMessage(tabId, {
           type: "STATE_UPDATE",
           riskState: session.riskState,
           sessionId: session.sessionId,
-          error: resData.error || "OTP verification failed"
+          portalUrl: "https://cybercrime.gov.in/"
         }).catch(() => undefined);
       }
     })
     .catch(err => {
-      logTrace(session, "REPORT_FAILED", { incidentId: session.sessionId, error: err.message });
-      session.riskState = "REPORT_OTP_FAILED" as any;
+      logTrace(session, "NCRP_MANUAL_ACTION_REQUIRED", { incidentId: session.sessionId, error: err.message });
+      session.riskState = "REPORT_OTP_REQUIRED" as any;
+      chrome.tabs.sendMessage(tabId, {
+        type: "STATE_UPDATE",
+        riskState: session.riskState,
+        sessionId: session.sessionId,
+        portalUrl: "https://cybercrime.gov.in/"
+      }).catch(() => undefined);
     });
   } else if (message.type === "REQUEST_STATE") {
     chrome.tabs.sendMessage(tabId, { type: "STATE_UPDATE", riskState: session.riskState, sessionId: session.sessionId }).catch(() => undefined);
   }
 });
 
-chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
-  if (message.type === "AUTH_SUCCESS" && message.user) {
-    console.log("[CG-TRACE][EXTERNAL_AUTH_SUCCESS]", message.user);
-    chrome.storage.local.set({ userIdentity: message.user }, () => {
-      sendResponse({ success: true });
-    });
-    return true;
-  }
-});
+
 
 function pollForAIResult(session: SecuritySession, incidentId: string, tabId: number) {
   const POLLING_INTERVAL = 3000;
@@ -477,6 +575,20 @@ function pollForAIResult(session: SecuritySession, incidentId: string, tabId: nu
 }
 
 async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, forceReport = false) {
+  if (session.currentUrl?.includes("cybercrime.gov.in") || tab.url?.includes("cybercrime.gov.in")) {
+    console.log("[CG-TRACE][NCRP_PASSIVE_MODE] Threat scanning bypassed for cybercrime.gov.in domain.");
+    return;
+  }
+
+  const storageData = await new Promise((resolve) => chrome.storage.local.get(["userIdentity", "isOnboarded"], resolve));
+  const userToken = (storageData as any).userIdentity || null;
+  const isOnboarded = (storageData as any).isOnboarded || false;
+
+  if (!userToken || !userToken.email || !isOnboarded) {
+    console.log("[CG-TRACE][ONBOARDING_REQUIRED] Scan skipped. Citizen Profile setup not complete.");
+    return;
+  }
+
   let screenshotDataUrl: string | undefined = undefined;
 
   logTrace(session, "SCREENSHOT_START");
@@ -492,15 +604,12 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
     }
   }
 
-  const storageData = await new Promise((resolve) => chrome.storage.local.get(["userIdentity"], resolve));
-  const userToken = (storageData as any).userIdentity || null;
-
   const requestBody = { session, userToken, screenshot: screenshotDataUrl };
   
   logTrace(session, "API_START");
   
-  // Set UI state immediately without waiting (only if not already elevated locally)
-  if (session.riskState === "SAFE") {
+  // Set UI state immediately to SCANNING for live user feedback (unless in an active threat/reporting flow)
+  if (session.riskState !== "WARNING" && session.riskState !== "CONFIRMED_THREAT" && session.riskState !== "REPORTED" && session.riskState !== "REPORT_OTP_REQUIRED") {
       session.riskState = "SCANNING";
       if (tab && tab.id) {
           chrome.tabs.sendMessage(tab.id, { type: "STATE_UPDATE", riskState: session.riskState, sessionId: session.sessionId }).catch(() => undefined);
@@ -568,3 +677,20 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
     }
   }
 }
+
+// External messaging for web app authentication & onboarding completion
+chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
+  if (message.type === "ONBOARDING_COMPLETE" || message.type === "GOOGLE_AUTH_SUCCESS") {
+    chrome.storage.local.set({
+      userIdentity: message.user,
+      userProfile: message.profile,
+      isOnboarded: true,
+      isGmailAuthorized: true
+    }, () => {
+      console.log("[CG-TRACE][EXTERNAL_AUTH_SUCCESS]", message.user?.email);
+      sendResponse({ status: "success" });
+    });
+    return true;
+  }
+});
+

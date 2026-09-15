@@ -95,27 +95,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Deduplication
-    const existing = await prisma.incident.findFirst({
-      where: {
-        url: session.currentUrl,
-        userId: user.id,
-        createdAt: {
-          gte: new Date(Date.now() - 24 * 60 * 60 * 1000)
-        }
-      }
-    });
-
-    if (existing) {
-      return NextResponse.json({
-        accepted: true,
-        duplicate: true,
-        dispatchStatus: "SKIPPED_DUPLICATE",
-        incidentId: existing.id,
-        result: detectionResult
-      });
-    }
-
-        let allSignals = [...detectionResult.signals.map(s => s.type)];
+    let allSignals = [...detectionResult.signals.map(s => s.type)];
         
         let incident = await prisma.incident.create({
           data: {

@@ -19,7 +19,8 @@
     "client_id": "479547808781-jr9hipqr7l3v63q1q7134pgmh7f9956k.apps.googleusercontent.com",
     "scopes": [
       "https://www.googleapis.com/auth/userinfo.email",
-      "https://www.googleapis.com/auth/userinfo.profile"
+      "https://www.googleapis.com/auth/userinfo.profile",
+      "https://www.googleapis.com/auth/gmail.send"
     ]
   },
   "background": {
@@ -41,11 +42,22 @@
         "content.css"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://cybercrime.gov.in/*"
+      ],
+      "js": [
+        "ncrp-autofill.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "externally_connectable": {
     "matches": [
-      "http://localhost:3000/*"
+      "http://localhost:3000/*",
+      "http://127.0.0.1:3000/*",
+      "https://cyber-shield-web-seven.vercel.app/*"
     ]
   }
 }

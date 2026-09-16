@@ -234,9 +234,18 @@ function captureAndSendContent(triggerScan = false) {
       // 8. BETTING PLATFORM DETECTION
       const BETTING_DOMAIN_REGEX = /(^|[-.])(bet|bets|betting|casino|casinos|gambling|satta|matka|sportsbook|bookmaker|poker|slots|jackpot|roulette|aviator|rummy|winzo|daman|91club|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm)([-.]|$)/i;
       const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
-      const BETTING_TEXT_REGEX = /\b(sports betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction game|dragon vs tiger|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|online betting|casino bonus|welcome bonus|free spins)\b/i;
+      const BETTING_TEXT_REGEX = /\b(bet and win|sports betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction game|dragon vs tiger|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|online betting|casino bonus|welcome bonus|free spins)\b/i;
+
+      let hasMaliciousLinks = false;
+      document.querySelectorAll("a[href]").forEach(el => {
+        const href = ((el as HTMLAnchorElement).href || "").toLowerCase();
+        if (BETTING_DOMAIN_REGEX.test(href) || href.endsWith(".bet") || href.endsWith(".casino")) {
+          hasMaliciousLinks = true;
+        }
+      });
 
       const isBettingPlatform = 
+        hasMaliciousLinks ||
         BETTING_DOMAIN_REGEX.test(hostname) || 
         hostname.endsWith(".bet") || 
         hostname.endsWith(".casino") || 
@@ -1118,13 +1127,10 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     // Check all DOM links for malicious domains (immediate detection without hover)
     let hasMaliciousLinks = false;
     document.querySelectorAll("a[href]").forEach(el => {
-      try {
-        const urlObj = new URL((el as HTMLAnchorElement).href, window.location.href);
-        const linkHost = urlObj.hostname.toLowerCase();
-        if (BETTING_DOMAIN_REGEX.test(linkHost) || linkHost.endsWith(".bet") || linkHost.endsWith(".casino")) {
-          hasMaliciousLinks = true;
-        }
-      } catch (e) {}
+      const href = ((el as HTMLAnchorElement).href || "").toLowerCase();
+      if (BETTING_DOMAIN_REGEX.test(href) || href.endsWith(".bet") || href.endsWith(".casino")) {
+        hasMaliciousLinks = true;
+      }
     });
 
     if (hasMaliciousLinks) {

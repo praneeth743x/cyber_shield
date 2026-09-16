@@ -10,7 +10,8 @@
     "scripting",
     "identity",
     "webNavigation",
-    "downloads"
+    "downloads",
+    "declarativeNetRequest"
   ],
   "host_permissions": [
     "<all_urls>"

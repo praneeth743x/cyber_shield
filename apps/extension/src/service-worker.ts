@@ -11,6 +11,33 @@ let isChromeFocused = true;
 let currentFocusedWindowId: number | null = null;
 const domainAnalysisCache = new Set<string>();
 
+// Configure declarativeNetRequest to allow Ollama local access without 403 Origin error
+if (chrome.declarativeNetRequest) {
+  chrome.declarativeNetRequest.updateDynamicRules({
+    removeRuleIds: [11434],
+    addRules: [
+      {
+        id: 11434,
+        priority: 1,
+        action: {
+          type: "modifyHeaders" as any,
+          requestHeaders: [
+            {
+              header: "origin",
+              operation: "set" as any,
+              value: "http://127.0.0.1"
+            }
+          ]
+        },
+        condition: {
+          urlFilter: "127.0.0.1:11434",
+          resourceTypes: ["xmlhttprequest" as any, "other" as any]
+        }
+      }
+    ]
+  }).catch(() => {});
+}
+
 // Immediately determine the single active tab in the focused window on startup
 chrome.windows.getLastFocused().then((win) => {
   if (win && win.id !== undefined && win.id !== chrome.windows.WINDOW_ID_NONE) {
@@ -1057,25 +1084,46 @@ Return ONLY a JSON object with this exact structure (no markdown, no extra text)
   "finding": "concise description of visual findings"
 }`;
 
+    const requestPayload = {
+      model: "llava",
+      prompt,
+      images: [base64],
+      stream: false,
+      format: "json"
+    };
+
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 25000);
 
-    const res = await fetch("http://127.0.0.1:11434/api/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: "llava",
-        prompt,
-        images: [base64],
-        stream: false,
-        format: "json"
-      })
-    });
+    let res: Response | null = null;
+    try {
+      res = await fetch("http://127.0.0.1:11434/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify(requestPayload)
+      });
+    } catch (e: any) {
+      console.warn("[CyberShield] Direct Ollama fetch attempt:", e.message);
+    }
+
+    // If direct fetch returned 403 (CORS/Origin header blocked by Ollama) or failed, fall back to local backend proxy
+    if (!res || !res.ok) {
+      try {
+        res = await fetch("http://127.0.0.1:3000/api/ai/llava", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify(requestPayload)
+        });
+      } catch (proxyErr: any) {
+        console.warn("[CyberShield] Local proxy fetch attempt:", proxyErr.message);
+      }
+    }
     clearTimeout(timeoutId);
 
-    if (!res.ok) {
-      throw new Error(`Ollama HTTP error ${res.status}`);
+    if (!res || !res.ok) {
+      throw new Error(`Ollama HTTP error ${res ? res.status : "unavailable"}`);
     }
 
     const data = await res.json();

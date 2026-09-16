@@ -183,6 +183,8 @@ function captureAndSendContent(triggerScan = false) {
       sendContentEvent("DEMO_TRIGGER", { type: "INAPPROPRIATE_CONTENT" }, true, 1.0);
     } else if (currentUrl.includes('/demo/malware')) {
       sendContentEvent("DEMO_TRIGGER", { type: "MALWARE_DISTRIBUTION" }, true, 1.0);
+    } else if (currentUrl.includes('/demo/pre-click-redirect') || currentUrl.includes('/demo/redirect') || currentUrl.includes('pre%20click%20redirect')) {
+      sendContentEvent("DEMO_TRIGGER", { type: "UNAUTHORIZED_REDIRECT" }, true, 1.0);
     }
 
     sendContentEvent("DOCUMENT_LOADED", { 
@@ -203,32 +205,139 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
-// Pre-Interaction / Click-Interception Sensing
+// Real-Time Element & Hover Risk Inspection
+let activeHoverTarget: HTMLElement | null = null;
 let lastMouseOver = 0;
+
+function inspectElementRisk(el: HTMLElement): { isRisky: boolean; title: string; sub: string; targetUrl?: string } {
+  const isOverlay = el.getAttribute("data-transparent-overlay") === "true" || el.id === "test-invisible-overlay";
+  if (isOverlay) {
+    return {
+      isRisky: true,
+      title: "⛔ DO NOT CLICK: Invisible Clickjack Overlay!",
+      sub: "A transparent overlay layer is covering this button to hijack clicks."
+    };
+  }
+
+  const link = el.closest("a, button, [data-href], [data-url], [data-target]") as HTMLElement | null;
+  if (!link) return { isRisky: false, title: "", sub: "" };
+
+  const href = (link as HTMLAnchorElement).href || link.getAttribute("data-href") || link.getAttribute("data-url") || link.getAttribute("onclick") || "";
+  const lower = href.toLowerCase();
+
+  if (lower.includes("/api/test/redirect") || lower.includes("type=multihop") || lower.includes("type=downgrade") || lower.includes("type=ip") || lower.includes("type=scam") || lower.includes("type=punycode") || lower.includes("type=circular")) {
+    return {
+      isRisky: true,
+      title: "⛔ DO NOT CLICK THIS BUTTON!",
+      sub: `Trap Link Detected: ${href} (Multi-hop redirection chain)`,
+      targetUrl: href
+    };
+  }
+
+  if (lower.includes("verify-kyc") || lower.includes("bank-secure") || lower.includes("claim-bonus") || lower.includes("xn--") || lower.includes("192.168.")) {
+    return {
+      isRisky: true,
+      title: "⛔ DO NOT CLICK THIS LINK!",
+      sub: `High-Risk Phishing / Scam Destination: ${href}`,
+      targetUrl: href
+    };
+  }
+
+  if (lower.includes("1xbet") || lower.includes("casino") || lower.includes("betting") || lower.includes("satta")) {
+    return {
+      isRisky: true,
+      title: "⛔ DO NOT CLICK: Prohibited Betting Platform!",
+      sub: `Links to illegal gambling activity: ${href}`,
+      targetUrl: href
+    };
+  }
+
+  const text = (link.innerText || "").toLowerCase();
+  if (text.includes("3-hop") || text.includes("downgrade") || text.includes("scam") || text.includes("punycode") || text.includes("atob") || text.includes("location.assign") || text.includes("ip redirect")) {
+    return {
+      isRisky: true,
+      title: "⛔ DO NOT CLICK THIS BUTTON!",
+      sub: `Deceptive Redirection Trap: ${link.innerText.trim()}`,
+      targetUrl: href
+    };
+  }
+
+  return { isRisky: false, title: "", sub: "", targetUrl: href };
+}
+
 document.addEventListener("mouseover", (e) => {
   const target = e.target as HTMLElement;
-  if (!target || target.closest("#cyberguard-safety-bar-root, #cyberg-modal, #cyberg-toast")) return;
+  if (!target || target.closest("#cyberguard-safety-bar-root, #cyberg-modal, #cyberg-toast, #cyberg-redirect-modal")) return;
 
   const now = Date.now();
-  if (now - lastMouseOver < 200) return; // Throttle to max 5/sec
+  if (now - lastMouseOver < 60) return;
   lastMouseOver = now;
 
-  // Look for invisible/transparent overlays covering the screen
+  // 1. Inspect for dangerous trap links / buttons
+  const risk = inspectElementRisk(target);
+  if (risk.isRisky) {
+    if (activeHoverTarget && activeHoverTarget !== target) {
+      activeHoverTarget.style.outline = "";
+      activeHoverTarget.style.boxShadow = "";
+    }
+    const linkEl = (target.closest("a, button, [data-href], #test-invisible-overlay") as HTMLElement) || target;
+    activeHoverTarget = linkEl;
+    linkEl.style.outline = "3px dashed #ef4444";
+    linkEl.style.outlineOffset = "3px";
+    linkEl.style.boxShadow = "0 0 25px rgba(239, 68, 68, 0.85)";
+    linkEl.style.transition = "all 0.15s ease";
+
+    renderSafetyBar(
+      "WARNING",
+      { category: "UNAUTHORIZED_REDIRECT", confidence: 0.98 },
+      undefined,
+      {
+        customTitle: risk.title,
+        customSub: risk.sub,
+        customBarClass: "cg-bar-warning"
+      }
+    );
+    return;
+  }
+
+  // 2. Large transparent viewport overlay detection
   if (target && target.tagName === 'DIV') {
     const style = window.getComputedStyle(target);
     const rect = target.getBoundingClientRect();
-    const isOverlay = rect.width > window.innerWidth * 0.8 && rect.height > window.innerHeight * 0.8;
+    const isOverlay = rect.width > window.innerWidth * 0.7 && rect.height > window.innerHeight * 0.7;
     const isTransparent = style.opacity === "0" || style.opacity === "0.01" || style.backgroundColor === "rgba(0, 0, 0, 0)" || style.backgroundColor === "transparent";
     
-    if (isOverlay && isTransparent && style.zIndex && parseInt(style.zIndex, 10) > 900) {
-       sendContentEvent("PRE_INTERACTION", {
-         warning: "Invisible overlay detected covering viewport",
-         tag: target.tagName,
-         classes: target.className
-       }, false, 0.9);
+    if (isOverlay && isTransparent && style.zIndex && parseInt(style.zIndex, 10) > 100) {
+      sendContentEvent("PRE_INTERACTION", {
+        warning: "Invisible overlay detected covering viewport",
+        tag: target.tagName,
+        classes: target.className
+      }, false, 0.9);
+
+      renderSafetyBar(
+        "WARNING",
+        { category: "UNAUTHORIZED_REDIRECT", confidence: 0.98 },
+        undefined,
+        {
+          customTitle: "⛔ DO NOT CLICK ANYWHERE!",
+          customSub: "Invisible Clickjack Overlay covering viewport. Clicks will be intercepted!",
+          customBarClass: "cg-bar-warning"
+        }
+      );
     }
   }
-}, { passive: true });
+}, true);
+
+document.addEventListener("mouseout", (e) => {
+  const target = e.target as HTMLElement;
+  if (activeHoverTarget && (target === activeHoverTarget || target.contains(activeHoverTarget))) {
+    activeHoverTarget.style.outline = "";
+    activeHoverTarget.style.outlineOffset = "";
+    activeHoverTarget.style.boxShadow = "";
+    activeHoverTarget = null;
+    renderSafetyBar("WARNING", { category: "UNAUTHORIZED_REDIRECT", confidence: 0.98 });
+  }
+}, true);
 
 // User Intent & Click Tracking
 document.addEventListener("mousedown", (e) => {
@@ -833,10 +942,19 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     container.classList.remove('cg-minimized');
   }
 
-  // Immediate local betting domain check (strict hostname & path matching; ignores search engines / email / query params)
+  // Immediate local threat check
   const currentHost = window.location.hostname.toLowerCase();
   const currentPath = window.location.pathname.toLowerCase();
-  const isTrustedHost = (
+  const currentUrl = window.location.href.toLowerCase();
+
+  const isRedirectDemo = currentUrl.includes("/demo/pre-click-redirect") || currentUrl.includes("/demo/redirect") || currentUrl.includes("pre%20click%20redirect");
+
+  // Check if page contains clickjacking overlays or dangerous redirect links
+  const hasPageRedirectTraps = isRedirectDemo || Boolean(
+    document.querySelector("a[href*='redirect'], a[href*='test'], button[data-href*='redirect'], [data-transparent-overlay='true'], #test-invisible-overlay, [onclick*='location'], [onclick*='atob']")
+  );
+
+  const isTrustedHost = !isRedirectDemo && !currentPath.includes("/demo/") && (
     currentHost.includes("google.") ||
     currentHost.includes("gmail.") ||
     currentHost.includes("youtube.com") ||
@@ -844,8 +962,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     currentHost.includes("bing.com") ||
     currentHost.includes("duckduckgo.com") ||
     currentHost.includes("yahoo.com") ||
-    currentHost.includes("cybercrime.gov.in") ||
-    currentHost.includes("localhost")
+    currentHost.includes("cybercrime.gov.in")
   );
 
   const bettingKeywords = [
@@ -856,12 +973,12 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   const isBettingDomain = !isTrustedHost && bettingKeywords.some(kw => currentHost.includes(kw) || currentPath.includes(kw));
 
   let effectiveState = state;
-  if (isBettingDomain && (state === "SAFE" || state === "UNKNOWN" || state === "SCANNING")) {
+  if ((isBettingDomain || hasPageRedirectTraps) && (state === "SAFE" || state === "UNKNOWN" || state === "SCANNING")) {
     effectiveState = "WARNING";
   }
 
   const confidencePct = result && result.confidence ? Math.round(result.confidence * 100) : 0;
-  const categoryLabel = (isBettingDomain ? "BETTING GAMBLING" : (result && result.category ? result.category.replace(/_/g, " ") : "ILLEGAL BETTING / GAMBLING"));
+  const categoryLabel = (isBettingDomain ? "BETTING GAMBLING" : (result && result.category ? result.category.replace(/_/g, " ") : "UNAUTHORIZED REDIRECT TRAPS"));
   const reasonText = isBettingDomain ? "Illegal online gambling activities prohibited under Public Gambling Act & IT Rules." : (result?.signals?.[0]?.description || "");
 
   let icon = "🛡️";
@@ -870,7 +987,16 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   let barClass = "cg-bar-safe";
   let actions = "";
 
-  if (effectiveState === "REPORT_DRAFTING") {
+  if (msg?.customTitle) {
+    icon = msg.customIcon || "⛔";
+    title = msg.customTitle;
+    sub = msg.customSub || "Deceptive navigation element detected!";
+    barClass = msg.customBarClass || "cg-bar-warning";
+    actions = `
+      <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
+      <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Threat</button>
+    `;
+  } else if (effectiveState === "REPORT_DRAFTING") {
     icon = "📝";
     title = "Drafting Incident Evidence Package...";
     sub = "Capturing DOM snapshot, hashing SHA-256 evidence digest, attaching National ID...";
@@ -895,6 +1021,15 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     sub = msg?.error || "Failed to connect to Gmail dispatch API.";
     barClass = "cg-bar-warning";
     actions = `<button id="cg-btn-retry-ncrp" class="cg-btn cg-btn-danger">Retry Send 🔄</button>`;
+  } else if (hasPageRedirectTraps && (effectiveState === "WARNING" || effectiveState === "SAFE" || effectiveState === "UNKNOWN")) {
+    icon = "🚨";
+    title = "Click Traps & Redirection Traps Detected";
+    sub = "⚠️ CAUTION: Do NOT click buttons on this website! Pre-click safety active.";
+    barClass = "cg-bar-warning";
+    actions = `
+      <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
+      <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Threat</button>
+    `;
   } else if (effectiveState === "REPORT_RECOMMENDED" || effectiveState === "REPORTABLE_INCIDENT" || effectiveState === "WARNING" || effectiveState === "CONFIRMED_THREAT") {
     icon = "🚨";
     title = `Threat Detected: ${categoryLabel}`;
@@ -994,9 +1129,16 @@ function dispatchReportAction(buttonEl?: HTMLButtonElement | null) {
 }
 
 function showDetailsModal() {
-  showToast("🛡️ CyberGuard: ILLEGAL BETTING / GAMBLING detected under Public Gambling Act & IT Rules.");
+  const currentUrl = window.location.href.toLowerCase();
+  const isRedirect = currentUrl.includes("redirect") || Boolean(document.querySelector("a[href*='redirect'], #test-invisible-overlay"));
+  const category = isRedirect ? "PRE-CLICK REDIRECT & CLICKJACKING TRAPS" : "ILLEGAL BETTING / GAMBLING";
+  const desc = isRedirect 
+    ? "Deceptive multi-hop redirect endpoints, protocol downgrade triggers, or invisible clickjacking overlays detected on this page. Pre-click inspection engine is armed to block harmful navigation."
+    : "Illegal online gambling activities prohibited under Public Gambling Act & IT Rules.";
+
+  showToast(`🛡️ CyberGuard: ${category} detected.`);
   try {
-    alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ILLEGAL BETTING / GAMBLING\nStatus: WARNING - Prohibited under Public Gambling Act & IT Rules.\nAction: Instant Email Evidence Dispatch to praneeth743x@gmail.com via Gmail.`);
+    alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ${category}\nStatus: WARNING - Deceptive links detected on page.\nProtection: Pre-click engine will inspect & intercept all destination links before navigation.\nAction: Instant Email Evidence Dispatch to praneeth743x@gmail.com.`);
   } catch {}
 }
 

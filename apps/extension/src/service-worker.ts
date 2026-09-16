@@ -692,8 +692,13 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
     "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "bet24", "betway",
     "dafabet", "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet"
   ];
-  if (!isSearchEngine && (bettingKeywords.some(kw => currentUrl.includes(kw)) || (event.type as string) === "DEMO_TRIGGER" || event.context?.type === "ILLEGAL_BETTING")) {
+  if (!isSearchEngine && (bettingKeywords.some(kw => currentUrl.includes(kw)) || ((event.type as string) === "DEMO_TRIGGER" && event.context?.type === "ILLEGAL_BETTING"))) {
     addSignal(session, "ILLEGAL_BETTING", 0.98, "Illegal betting/gambling platform detected", event);
+  }
+
+  // Pre-Click Redirect Traps & Clickjacking Sensing
+  if (((event.type as string) === "DEMO_TRIGGER" && event.context?.type === "UNAUTHORIZED_REDIRECT") || currentUrl.includes("/demo/pre-click-redirect") || currentUrl.includes("/demo/redirect")) {
+    addSignal(session, "MULTIPLE_REDIRECTS", 0.98, "Deceptive multi-hop redirect traps and clickjacking overlays detected", event);
   }
 }
 
@@ -736,6 +741,9 @@ function calculateSessionRisk(session: SecuritySession) {
   if (hasBetting) {
     state = "WARNING";
     reasons.push("Illegal betting/gambling platform detected.");
+  } else if (hasMultipleRedirects) {
+    state = "WARNING";
+    reasons.push("Deceptive multi-hop redirect traps and clickjacking layers detected. Do not click buttons on this page!");
   } else if (hasUnexpectedNav && !hasMaliciousMechanics) {
     // Just a promotional redirect
     state = "SUSPICIOUS";

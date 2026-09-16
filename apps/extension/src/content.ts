@@ -1,11 +1,7 @@
-// If on cybercrime.gov.in, mail.google.com, or accounts.google.com, bypass content script
+// If on cybercrime.gov.in, run in passive mode (handled by ncrp-autofill.js)
 const curHost = window.location.hostname.toLowerCase();
-if (
-  curHost.includes("cybercrime.gov.in") ||
-  curHost.includes("mail.google.com") ||
-  curHost.includes("accounts.google.com")
-) {
-  console.log("[CG-TRACE][PASSIVE_MODE] Content script inactive on:", curHost);
+if (curHost.includes("cybercrime.gov.in")) {
+  console.log("[CG-TRACE][PASSIVE_MODE] Content script passive on:", curHost);
   const leftoverRoot = document.getElementById("cyberguard-safety-bar-root");
   if (leftoverRoot) leftoverRoot.remove();
   const leftoverModal = document.getElementById("cyberg-modal");
@@ -57,7 +53,7 @@ if (
   }
 
   function activateTabUI() {
-    if (isTabCurrentlyActive()) {
+    if (isTabCurrentlyActive() && isTabMonitoringActive) {
       try {
         document.documentElement.setAttribute("data-cybershield-active", "true");
       } catch {}
@@ -66,21 +62,40 @@ if (
     }
   }
 
+  function pauseMonitoring() {
+    console.log("[CONTENT_MONITORING_PAUSED]");
+    isTabMonitoringActive = false;
+    clearPendingTimeouts();
+    pauseObserver();
+    deactivateTabUI();
+  }
+
+  function resumeMonitoring(riskState?: string, result?: any, referenceId?: string, msg?: any) {
+    console.log("[CONTENT_MONITORING_RESUMED]");
+    isTabMonitoringActive = true;
+    resumeObserver();
+    activateTabUI();
+    if (riskState) {
+      renderSafetyBar(riskState, result, referenceId, msg);
+    }
+    scheduleHydrationScans();
+    captureAndSendContent(true);
+  }
+
   // Request initial state from service worker
   chrome.runtime.sendMessage({ type: "REQUEST_STATE" });
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible" || document.hidden) {
-      isTabMonitoringActive = false;
-      clearPendingTimeouts();
-      deactivateTabUI();
+      pauseMonitoring();
+    } else {
+      // Check with service worker if this tab is the active monitored tab
+      chrome.runtime.sendMessage({ type: "REQUEST_STATE" });
     }
   });
 
   window.addEventListener("pagehide", () => {
-    isTabMonitoringActive = false;
-    clearPendingTimeouts();
-    deactivateTabUI();
+    pauseMonitoring();
   });
 
 function sendContentEvent(eventType: string, context: any = {}, triggerScan: boolean = false, confidence: number = 1.0) {
@@ -215,7 +230,9 @@ document.addEventListener("click", (e) => {
 
 // DOM Mutation Tracking
 let mutationTimeout: any;
+let observerActive = false;
 const observer = new MutationObserver((mutations) => {
+  if (!isTabMonitoringActive) return;
   let significantChange = false;
   for (const mutation of mutations) {
     if (mutation.addedNodes.length) {
@@ -234,11 +251,30 @@ const observer = new MutationObserver((mutations) => {
   if (significantChange) {
     clearTimeout(mutationTimeout);
     mutationTimeout = setTimeout(() => {
-      sendContentEvent("DOM_MUTATION", { reason: "suspicious_ui_injected" }, true);
+      if (isTabMonitoringActive) {
+        sendContentEvent("DOM_MUTATION", { reason: "suspicious_ui_injected" }, true);
+      }
     }, 1000);
   }
 });
-observer.observe(document, { childList: true, subtree: true });
+
+function pauseObserver() {
+  if (observerActive) {
+    try {
+      observer.disconnect();
+    } catch {}
+    observerActive = false;
+  }
+}
+
+function resumeObserver() {
+  if (!observerActive && isTabMonitoringActive) {
+    try {
+      observer.observe(document, { childList: true, subtree: true });
+      observerActive = true;
+    } catch {}
+  }
+}
 
 let latestSessionId = "N/A";
 let latestTraces: any[] = [];
@@ -250,31 +286,24 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   } else if (message.type === "START_MONITORING") {
     if (document.visibilityState !== "visible" || document.hidden) {
-      isTabMonitoringActive = false;
-      clearPendingTimeouts();
-      deactivateTabUI();
+      pauseMonitoring();
       sendResponse({ success: false, reason: "tab_not_visible" });
       return true;
     }
-    console.log("[CyberShield] Tab monitoring ACTIVATED");
-    isTabMonitoringActive = true;
-    activateTabUI();
-    if (message.riskState) {
-      renderSafetyBar(message.riskState, message.result, message.referenceId, message);
-    }
-    scheduleHydrationScans();
-    captureAndSendContent(true);
+    resumeMonitoring(message.riskState, message.result, message.referenceId, message);
     sendResponse({ success: true });
     return true;
   } else if (message.type === "STOP_MONITORING") {
-    console.log("[CyberShield] Tab monitoring DEACTIVATED");
-    isTabMonitoringActive = false;
+    pauseMonitoring();
+    sendResponse({ success: true });
+    return true;
+  } else if (message.type === "WINDOW_BLUR") {
     clearPendingTimeouts();
-    deactivateTabUI();
+    pauseObserver();
     sendResponse({ success: true });
     return true;
   } else if (message.type === "TRIGGER_CAPTURE") {
-    if (isTabCurrentlyActive()) {
+    if (isTabCurrentlyActive() && isTabMonitoringActive) {
       captureAndSendContent(true);
     }
     sendResponse({ success: true });
@@ -284,6 +313,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
        return;
      }
      isTabMonitoringActive = true;
+     resumeObserver();
      activateTabUI();
      if (message.sessionId) latestSessionId = message.sessionId;
      if (message.error) {
@@ -297,7 +327,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
      sendResponse({ success: true });
      return true;
   } else if (message.type === "RESULT") {
-     if (!isTabCurrentlyActive()) {
+     if (!isTabCurrentlyActive() || !isTabMonitoringActive) {
        deactivateTabUI();
        return;
      }
@@ -465,6 +495,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   const isTrustedHost = (
     currentHost.includes("google.") ||
     currentHost.includes("gmail.") ||
+    currentHost.includes("youtube.com") ||
     currentHost.includes("microsoft.") ||
     currentHost.includes("bing.com") ||
     currentHost.includes("duckduckgo.com") ||
@@ -489,9 +520,9 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   const categoryLabel = (isBettingDomain ? "BETTING GAMBLING" : (result && result.category ? result.category.replace(/_/g, " ") : "ILLEGAL BETTING / GAMBLING"));
   const reasonText = isBettingDomain ? "Illegal online gambling activities prohibited under Public Gambling Act & IT Rules." : (result?.signals?.[0]?.description || "");
 
-  let icon = "✅";
-  let title = "Site Verified Safe";
-  let sub = "Safety Score: 98% | Active live security monitoring";
+  let icon = "🛡️";
+  let title = "CyberGuard Protected";
+  let sub = "Monitoring Active | Safety Score: 98%";
   let barClass = "cg-bar-safe";
   let actions = "";
 
@@ -522,7 +553,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     actions = `<button id="cg-btn-retry-ncrp" class="cg-btn cg-btn-danger">Retry Send 🔄</button>`;
   } else if (effectiveState === "REPORT_RECOMMENDED" || effectiveState === "REPORTABLE_INCIDENT" || effectiveState === "WARNING" || effectiveState === "CONFIRMED_THREAT") {
     icon = "🚨";
-    title = `WARNING: ${categoryLabel} Detected`;
+    title = `Threat Detected: ${categoryLabel}`;
     sub = reasonText || "Strong evidence of a security threat.";
     barClass = "cg-bar-warning";
     actions = `
@@ -530,16 +561,15 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
       <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Incident</button>
     `;
   } else if (effectiveState === "SAFE" || effectiveState === "UNKNOWN") {
-    icon = "✅";
-    title = "Site Verified Safe";
+    icon = "🛡️";
+    title = "CyberGuard Protected";
     let score = 98;
-    let reason = "No malicious visual markers detected.";
-    sub = `Safety Score: ${score}% | ${reason}`;
+    sub = `Monitoring Active | Safety Score: ${score}%`;
     barClass = "cg-bar-safe";
   } else if (effectiveState === "SCANNING") {
     icon = "🔍";
-    title = "AI Scanning in Progress";
-    sub = "Analyzing page content and mechanics...";
+    title = "Analyzing Page";
+    sub = "CyberGuard is checking this page...";
     barClass = "cg-bar-scanning";
   }
 

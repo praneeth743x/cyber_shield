@@ -56,13 +56,20 @@ export interface SecuritySession {
   events: SecurityEvent[];
   documents: DocumentState[];
   threatSignals: Signal[];
-  riskState: "UNKNOWN" | "SAFE" | "SCANNING" | "SUSPICIOUS" | "HIGH_RISK" | "CONFIRMED_THREAT" | "ANALYSIS_UNAVAILABLE" | "WARNING" | "REPORTED";
+  riskState: "UNKNOWN" | "SAFE" | "SCANNING" | "SUSPICIOUS" | "HIGH_RISK" | "CONFIRMED_THREAT" | "ANALYSIS_UNAVAILABLE" | "WARNING" | "REPORTED" | "REPORT_DRAFTING" | "REPORT_SENDING" | "REPORT_SUCCESS" | "REPORT_FAILED" | "REPORT_OTP_REQUIRED" | "REPORT_SUBMITTING" | "REPORT_SUBMITTED";
   riskScore: number;
   category: Category | "UNKNOWN";
   categoryConfidence: number;
   classification: string;
   createdAt: number;
   lastUpdatedAt: number;
+  isActive?: boolean;
+  isChromeFocused?: boolean;
+  currentTitle?: string;
+  lastEventAt?: number;
+  lastAnalysisAt?: number;
+  lastScreenshotAt?: number;
+  eventCount?: number;
 }
 
 export interface StructuredDecision {

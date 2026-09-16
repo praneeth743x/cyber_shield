@@ -7,14 +7,28 @@ const sessions = new Map<number, SecuritySession>();
 
 // Active Tab Monitoring: Strictly maintain exactly ONE monitored tab target
 let activeMonitoredTabId: number | null = null;
+let isChromeFocused = true;
+let currentFocusedWindowId: number | null = null;
 const domainAnalysisCache = new Set<string>();
 
 // Immediately determine the single active tab in the focused window on startup
-chrome.tabs.query({ active: true, lastFocusedWindow: true }).then((tabs) => {
-  if (tabs.length > 0 && tabs[0].id !== undefined) {
-    switchActiveTab(tabs[0].id, tabs[0].url);
+chrome.windows.getLastFocused().then((win) => {
+  if (win && win.id !== undefined && win.id !== chrome.windows.WINDOW_ID_NONE) {
+    currentFocusedWindowId = win.id;
+    isChromeFocused = win.focused !== false;
+    chrome.tabs.query({ active: true, windowId: win.id }).then((tabs) => {
+      if (tabs.length > 0 && tabs[0].id !== undefined) {
+        switchActiveTab(tabs[0].id, tabs[0].url);
+      }
+    }).catch(() => {});
   }
-}).catch(() => undefined);
+}).catch(() => {
+  chrome.tabs.query({ active: true, lastFocusedWindow: true }).then((tabs) => {
+    if (tabs.length > 0 && tabs[0].id !== undefined) {
+      switchActiveTab(tabs[0].id, tabs[0].url);
+    }
+  }).catch(() => undefined);
+});
 
 function extractDomain(url?: string): string | null {
   if (!url || !url.startsWith("http")) return null;
@@ -33,9 +47,8 @@ async function ensureContentScriptReady(tabId: number, url?: string): Promise<bo
     lower.startsWith("edge://") ||
     lower.startsWith("about:") ||
     lower.startsWith("chrome-extension://") ||
-    lower.includes("cybercrime.gov.in") ||
-    lower.includes("mail.google.com") ||
-    lower.includes("accounts.google.com")
+    lower.startsWith("devtools://") ||
+    lower.startsWith("view-source:")
   ) {
     return false;
   }
@@ -90,35 +103,38 @@ async function purgeInactiveTabsUI(currentActiveId: number) {
 async function switchActiveTab(newTabId: number, url?: string) {
   const oldTabId = activeMonitoredTabId;
 
+  if (oldTabId === newTabId) {
+    await monitorActiveTab(newTabId, url);
+    return;
+  }
+
   // 1. STOP old tab if it exists and is different
-  if (oldTabId !== null && oldTabId !== newTabId) {
-    console.log(`[CyberShield] TAB SWITCH old=${oldTabId} new=${newTabId}`);
-    console.log(`[CyberShield] STOP MONITORING tab=${oldTabId}`);
+  if (oldTabId !== null) {
+    console.log(`[ACTIVE_TAB_CHANGED]\noldTabId=${oldTabId}\nnewTabId=${newTabId}`);
+    console.log(`[ACTIVE_MONITORING_PAUSED]\ntabId=${oldTabId}\nreason=TAB_SWITCH`);
+    console.log(`[BACKGROUND_TAB_MODE]\ntabId=${oldTabId}`);
+    console.log(`[CONTENT_MONITORING_PAUSED]\ntabId=${oldTabId}`);
+
+    const oldSession = sessions.get(oldTabId);
+    if (oldSession) {
+      oldSession.isActive = false;
+      console.log(`[SESSION_PRESERVED]\ntabId=${oldTabId}\nsessionId=${oldSession.sessionId}`);
+    }
+
     try {
-      chrome.tabs.sendMessage(oldTabId, { type: "STOP_MONITORING" }).catch(() => {});
-      chrome.scripting.executeScript({
-        target: { tabId: oldTabId },
-        func: () => {
-          try {
-            document.documentElement.removeAttribute("data-cybershield-active");
-          } catch {}
-          const root = document.getElementById("cyberguard-safety-bar-root");
-          if (root) root.remove();
-          const modal = document.getElementById("cyberg-modal");
-          if (modal) modal.remove();
-        }
-      }).catch(() => {});
+      chrome.tabs.sendMessage(oldTabId, { type: "STOP_MONITORING", reason: "TAB_SWITCH" }).catch(() => {});
     } catch {}
+  } else {
+    console.log(`[ACTIVE_TAB_CHANGED]\noldTabId=null\nnewTabId=${newTabId}`);
   }
 
   // 2. UPDATE activeMonitoredTabId
   activeMonitoredTabId = newTabId;
 
-  // 3. Purge all inactive tabs
+  // 3. Purge all inactive tabs UI
   purgeInactiveTabsUI(newTabId);
 
   // 4. START new tab
-  console.log(`[CyberShield] START MONITORING tab=${newTabId}`);
   await monitorActiveTab(newTabId, url);
 }
 
@@ -131,9 +147,9 @@ async function monitorActiveTab(tabId: number, url?: string) {
     lower.startsWith("chrome://") ||
     lower.startsWith("edge://") ||
     lower.startsWith("about:") ||
-    lower.includes("cybercrime.gov.in") ||
-    lower.includes("mail.google.com") ||
-    lower.includes("accounts.google.com")
+    lower.startsWith("chrome-extension://") ||
+    lower.startsWith("devtools://") ||
+    lower.startsWith("view-source:")
   ) {
     return;
   }
@@ -150,38 +166,42 @@ async function monitorActiveTab(tabId: number, url?: string) {
   // Ensure content script is ready in this active tab without requiring page reload
   await ensureContentScriptReady(tabId, url);
 
+  let isResume = false;
   let session = sessions.get(tabId);
-  if (!session) {
-    session = createSession(tabId, url);
+  if (session) {
+    isResume = true;
+    session.isActive = true;
+    session.isChromeFocused = isChromeFocused;
+    if (url) session.currentUrl = url;
+    console.log(`[CONTENT_MONITORING_RESUMED]\ntabId=${tabId}`);
+    console.log(`[ACTIVE_MONITORING_STARTED]\ntabId=${tabId}\nsessionId=${session.sessionId}`);
   } else {
-    session.currentUrl = url;
+    session = createSession(tabId, url);
+    session.isActive = true;
+    session.isChromeFocused = isChromeFocused;
+    console.log(`[ACTIVE_MONITORING_STARTED]\ntabId=${tabId}\nsessionId=${session.sessionId}`);
   }
 
   // Instruct content script to activate and unhide UI
   chrome.tabs.sendMessage(tabId, {
     type: "START_MONITORING",
-    riskState: session.riskState,
-    result: session.classification !== "UNKNOWN" ? { category: session.category } : undefined,
-    referenceId: session.sessionId
+    riskState: session.riskState || "SAFE",
+    result: session.classification !== "UNKNOWN" ? { category: session.category, confidence: session.categoryConfidence } : undefined,
+    referenceId: session.sessionId,
+    isResume
   }).catch(() => {});
 
-  try {
-    const tab = await chrome.tabs.get(tabId);
-    if (tab) {
-      triggerScan(session, tab);
+  if (isChromeFocused) {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (tab) {
+        triggerScan(session, tab);
+      }
+    } catch (err) {
+      console.error("[CyberShield] Failed to scan active tab:", err);
     }
-  } catch (err) {
-    console.error("[CyberShield] Failed to scan active tab:", err);
   }
 }
-
-// Initialize active tab target immediately on startup
-chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
-  if (tabs.length > 0 && tabs[0].id !== undefined) {
-    console.log(`[CyberShield] START MONITORING tab=${tabs[0].id}`);
-    switchActiveTab(tabs[0].id, tabs[0].url);
-  }
-}).catch(() => undefined);
 
 function getElapsedTime(session: SecuritySession) {
   return Date.now() - session.createdAt;
@@ -412,11 +432,11 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   sessions.delete(tabId);
   if (activeMonitoredTabId === tabId) {
     activeMonitoredTabId = null;
-    chrome.tabs.query({ active: true, currentWindow: true }).then(([activeTab]) => {
-      if (activeTab && activeTab.id) {
+    chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([activeTab]) => {
+      if (activeTab && activeTab.id !== undefined) {
         switchActiveTab(activeTab.id, activeTab.url);
       }
-    });
+    }).catch(() => {});
   }
 });
 
@@ -434,10 +454,24 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 
 // Switch active tab target when user switches browser windows
 chrome.windows.onFocusChanged.addListener(async (windowId) => {
-  if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+  if (windowId === chrome.windows.WINDOW_ID_NONE) {
+    isChromeFocused = false;
+    currentFocusedWindowId = null;
+    console.log(`[WINDOW_FOCUS_CHANGED]\nwindowId=NONE\nfocused=false`);
+    if (activeMonitoredTabId !== null) {
+      console.log(`[ACTIVE_MONITORING_PAUSED]\ntabId=${activeMonitoredTabId}\nreason=WINDOW_BLUR`);
+      chrome.tabs.sendMessage(activeMonitoredTabId, { type: "WINDOW_BLUR" }).catch(() => {});
+    }
+    return;
+  }
+
+  isChromeFocused = true;
+  currentFocusedWindowId = windowId;
+  console.log(`[WINDOW_FOCUS_CHANGED]\nwindowId=${windowId}\nfocused=true`);
+
   try {
     const [tab] = await chrome.tabs.query({ active: true, windowId });
-    if (tab && tab.id) {
+    if (tab && tab.id !== undefined) {
       await switchActiveTab(tab.id, tab.url);
     }
   } catch (err) {
@@ -448,7 +482,11 @@ chrome.windows.onFocusChanged.addListener(async (windowId) => {
 // Monitor URL changes on the currently active tab only; ignore inactive tabs
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (tabId !== activeMonitoredTabId) {
-    console.log(`[CyberShield] IGNORE NAVIGATION inactive tab=${tabId}`);
+    const bgSession = sessions.get(tabId);
+    if (bgSession && tab.url) {
+      bgSession.currentUrl = tab.url;
+      bgSession.lastUpdatedAt = Date.now();
+    }
     return;
   }
 
@@ -459,12 +497,10 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 });
 
 chrome.tabs.onCreated.addListener((tab) => {
-  if (tab.id && tab.active) {
-    activeMonitoredTabId = tab.id;
-  }
-  const session = createSession(tab.id!, tab.url);
+  if (!tab.id) return;
+  const session = createSession(tab.id, tab.url);
   
-  if (tab.id && tab.openerTabId) {
+  if (tab.openerTabId) {
     const openerSession = sessions.get(tab.openerTabId);
     if (openerSession) {
       appendEvent(session, {
@@ -474,8 +510,12 @@ chrome.tabs.onCreated.addListener((tab) => {
         source: "chrome.tabs",
         context: { sourceSessionId: openerSession.sessionId, sourceTabId: tab.openerTabId }
       });
-      logTrace(session, "POPUP_OPENED");
+      logTrace(session, "POPUP_OPENED", { sourceTabId: tab.openerTabId, sourceSessionId: openerSession.sessionId });
     }
+  }
+
+  if (tab.active) {
+    switchActiveTab(tab.id, tab.url);
   }
 });
 
@@ -502,10 +542,20 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => {
 chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId === 0) {
     // Ignore events occurring in inactive/background tabs
-    if (activeMonitoredTabId !== null && details.tabId !== activeMonitoredTabId) return;
+    if (activeMonitoredTabId !== null && details.tabId !== activeMonitoredTabId) {
+      const bgSession = sessions.get(details.tabId);
+      if (bgSession) {
+        bgSession.currentUrl = details.url;
+        bgSession.lastUpdatedAt = Date.now();
+      }
+      return;
+    }
 
     let session = sessions.get(details.tabId);
-    if (!session) session = createSession(details.tabId, details.url);
+    if (!session) {
+      session = createSession(details.tabId, details.url);
+      console.log(`[ACTIVE_MONITORING_STARTED]\ntabId=${details.tabId}\nsessionId=${session.sessionId}`);
+    }
     
     const isRedirect = details.transitionQualifiers && (details.transitionQualifiers.includes('server_redirect') || details.transitionQualifiers.includes('client_redirect'));
     
@@ -542,27 +592,28 @@ chrome.webNavigation.onCommitted.addListener((details) => {
     
     session.lastUpdatedAt = Date.now();
     logTrace(session, "NAV_COMMITTED", { docId, url: details.url });
+    console.log(`[DOCUMENT_CHANGED]\ntabId=${details.tabId}\ndocumentId=${docId}`);
   }
 });
 
 chrome.downloads.onCreated.addListener((downloadItem) => {
-  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-    if (tabs[0] && tabs[0].id) {
-      const session = sessions.get(tabs[0].id);
-      if (session) {
-        appendEvent(session, {
-          eventId: Math.random().toString(36).substring(2, 10),
-          timestamp: Date.now(),
-          type: "DOWNLOAD_INITIATED",
-          source: "chrome.downloads",
-          context: { filename: downloadItem.filename, mime: downloadItem.mime, url: downloadItem.url }
-        });
-        session.lastUpdatedAt = Date.now();
-        logTrace(session, "DOWNLOAD");
-        triggerScan(session, tabs[0]);
-      }
+  if (activeMonitoredTabId !== null) {
+    const session = sessions.get(activeMonitoredTabId);
+    if (session) {
+      appendEvent(session, {
+        eventId: Math.random().toString(36).substring(2, 10),
+        timestamp: Date.now(),
+        type: "DOWNLOAD_INITIATED",
+        source: "chrome.downloads",
+        context: { filename: downloadItem.filename, mime: downloadItem.mime, url: downloadItem.url }
+      });
+      session.lastUpdatedAt = Date.now();
+      logTrace(session, "DOWNLOAD");
+      chrome.tabs.get(activeMonitoredTabId).then((tab) => {
+        if (tab) triggerScan(session, tab);
+      }).catch(() => {});
     }
-  });
+  }
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -815,14 +866,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }).catch(() => undefined);
     });
   } else if (message.type === "REQUEST_STATE") {
-    if (tabId === activeMonitoredTabId) {
+    if (tabId === activeMonitoredTabId && isChromeFocused) {
       chrome.tabs.sendMessage(tabId, {
         type: "START_MONITORING",
-        riskState: session.riskState,
-        sessionId: session.sessionId
+        riskState: session.riskState || "SAFE",
+        result: session.classification !== "UNKNOWN" ? { category: session.category, confidence: session.categoryConfidence } : undefined,
+        sessionId: session.sessionId,
+        referenceId: session.sessionId
       }).catch(() => undefined);
     } else {
-      chrome.tabs.sendMessage(tabId, { type: "STOP_MONITORING" }).catch(() => undefined);
+      chrome.tabs.sendMessage(tabId, { type: "STOP_MONITORING", reason: "NOT_ACTIVE" }).catch(() => undefined);
     }
   }
 });
@@ -892,9 +945,9 @@ function pollForAIResult(session: SecuritySession, incidentId: string, tabId: nu
 }
 
 async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, forceReport = false) {
-  // Requirement: Strictly monitor ONLY the currently active/visible tab
-  if (tab.id && activeMonitoredTabId !== null && tab.id !== activeMonitoredTabId) {
-    console.log(`[CG-TRACE][BACKGROUND_TAB_IGNORED] tab=${tab.id} is not the active monitored tab (${activeMonitoredTabId})`);
+  // Requirement: Strictly monitor ONLY the currently active/visible tab in focused window
+  if (!tab.id || activeMonitoredTabId === null || tab.id !== activeMonitoredTabId || !isChromeFocused) {
+    console.log(`[CG-TRACE][BACKGROUND_TAB_IGNORED] tab=${tab.id} is not the active focused tab (active=${activeMonitoredTabId}, focused=${isChromeFocused})`);
     return;
   }
 
@@ -929,13 +982,12 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
   let screenshotDataUrl: string | undefined = undefined;
 
   logTrace(session, "SCREENSHOT_START");
-  if (tab && tab.id && tab.active) {
+  if (tab && tab.id && tab.active && isChromeFocused && tab.id === activeMonitoredTabId) {
     try {
       screenshotDataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 50 });
-      
-        console.log(`[SCREENSHOT_CAPTURED] mimeType=image/jpeg byteLength=${screenshotDataUrl.length}`);
-        logTrace(session, "SCREENSHOT_DONE", { bytes: screenshotDataUrl.length });
-
+      console.log(`[SCREENSHOT_CAPTURED]\ntabId=${tab.id}`);
+      logTrace(session, "SCREENSHOT_DONE", { bytes: screenshotDataUrl.length });
+      session.lastScreenshotAt = Date.now();
     } catch (e: any) {
       logTrace(session, "ERROR", { stage: "SCREENSHOT", error: e.message || String(e) });
     }
@@ -944,12 +996,15 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
   const requestBody = { session, userToken, screenshot: screenshotDataUrl };
   
   logTrace(session, "API_START");
-  
+  console.log(`[AI_ANALYSIS_STARTED]\ntabId=${tab.id}`);
+  session.lastAnalysisAt = Date.now();
+
   // Set UI state immediately to SCANNING for live user feedback (unless in an active threat/reporting flow)
   const curScanRisk = session.riskState as string;
-  if (curScanRisk !== "WARNING" && curScanRisk !== "CONFIRMED_THREAT" && curScanRisk !== "REPORTED" && curScanRisk !== "REPORT_OTP_REQUIRED") {
+  const protectedStates = ["WARNING", "CONFIRMED_THREAT", "HIGH_RISK", "REPORTED", "REPORT_OTP_REQUIRED", "REPORT_DRAFTING", "REPORT_SENDING", "REPORT_SUCCESS", "REPORT_FAILED", "REPORT_SUBMITTING"];
+  if (!protectedStates.includes(curScanRisk)) {
       session.riskState = "SCANNING";
-      if (tab && tab.id) {
+      if (tab && tab.id && tab.id === activeMonitoredTabId) {
           chrome.tabs.sendMessage(tab.id, { type: "STATE_UPDATE", riskState: session.riskState, sessionId: session.sessionId }).catch(() => undefined);
       }
   }

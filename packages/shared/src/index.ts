@@ -32,7 +32,7 @@ export interface SecurityEvent {
   frameId: number;
   documentId: string;
   timestamp: number;
-  type: "CLICK" | "PRE_INTERACTION" | "USER_INTENT" | "NAVIGATION_START" | "REDIRECT" | "DOCUMENT_LOADED" | "DOM_MUTATION" | "DOWNLOAD_INITIATED" | "POPUP_OPENED";
+  type: "CLICK" | "PRE_INTERACTION" | "USER_INTENT" | "NAVIGATION_START" | "REDIRECT" | "DOCUMENT_LOADED" | "DOM_MUTATION" | "DOWNLOAD_INITIATED" | "POPUP_OPENED" | "PRECLICK_SUSPICIOUS";
   source?: string;
   confidence?: number;
   context?: any;
@@ -61,6 +61,54 @@ export interface VisualEvidence {
   screenshotDataUrl?: string;
 }
 
+export interface RedirectHop {
+  url: string;
+  status?: number;
+  statusCode?: number;
+  redirectType?: "HTTP_3XX" | "JS_LOCATION" | "WINDOW_OPEN" | "META_REFRESH" | "FINAL";
+  targetUrl?: string;
+  domain: string;
+  isHttps: boolean;
+  serverHeader?: string;
+  durationMs?: number;
+}
+
+export interface RedirectRiskAnalysis {
+  initialUrl: string;
+  interaction?: "click" | "form_submit" | "js_redirect" | "window_open" | "meta_refresh" | string;
+  predictedDestination?: string;
+  finalDestination?: string;
+  finalUrl: string;
+  redirectChain?: RedirectHop[];
+  chain: RedirectHop[];
+  chainLength?: number;
+  domainChanges?: number;
+  httpsDowngrade?: boolean;
+  javascriptRedirect?: boolean;
+  hiddenOverlay?: boolean;
+  dynamicDestination?: boolean;
+  confidence?: number;
+  risk?: "SAFE" | "SUSPICIOUS" | "HIGH_RISK" | "UNKNOWN";
+  riskLevel: "SAFE" | "SUSPICIOUS" | "HIGH_RISK";
+  riskScore?: number;
+  score: number;
+  riskReasons?: string[];
+  reasons: string[];
+  resolvedAt?: number;
+  flags: {
+    isHttpsDowngrade?: boolean;
+    isIpAddress?: boolean;
+    isExcessiveHops?: boolean;
+    hasKnownMaliciousDomain?: boolean;
+    hasBettingOrScamKeywords?: boolean;
+    isPunycodeOrHomograph?: boolean;
+    isHiddenOverlay?: boolean;
+    isObfuscatedTarget?: boolean;
+    isCircularRedirect?: boolean;
+    isUnreachableOrTimedOut?: boolean;
+  };
+}
+
 export interface SecuritySession {
   sessionId: string;
   tabId: number;
@@ -84,6 +132,7 @@ export interface SecuritySession {
   lastScreenshotAt?: number;
   eventCount?: number;
   visualEvidence?: VisualEvidence[];
+  lastRedirectRisk?: RedirectRiskAnalysis;
 }
 
 export interface StructuredDecision {

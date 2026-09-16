@@ -179,3 +179,24 @@ export function generateSignals(session: any): DetectionResult {
     category: finalCat
   };
 }
+
+export const detect = (input: any) => {
+  if (typeof input === "object" && input.url) {
+    const url = input.url.toLowerCase();
+    let initialCat: Category | "UNKNOWN" = "UNKNOWN";
+    if (url.includes("phish")) initialCat = "PHISHING";
+    if (input.redirectCount && input.redirectCount >= 3) initialCat = "UNAUTHORIZED_REDIRECT";
+
+    const res = generateSignals({
+      currentUrl: input.url,
+      events: input.redirectCount ? Array(input.redirectCount).fill({ type: "REDIRECT" }) : []
+    });
+    if (res.category === "UNKNOWN" && initialCat !== "UNKNOWN") {
+      res.category = initialCat;
+    }
+    return res;
+  }
+  return generateSignals(input);
+};
+
+

@@ -38,6 +38,13 @@ export default function SafeDemoHubPage() {
       badge: "MEDIUM RISK"
     },
     {
+      title: "Pre-Click Redirect Protection Test Suite",
+      slug: "pre-click-redirect",
+      category: "PRE_CLICK_PROTECTION",
+      desc: "Comprehensive 10-layer test matrix for multi-hop redirects, HTTPS downgrades, hidden overlays, and obfuscated JS.",
+      badge: "NEW ACTIVE ENGINE"
+    },
+    {
       title: "Demo Inappropriate Content Scenario",
       slug: "inappropriate",
       category: "INAPPROPRIATE_CONTENT",

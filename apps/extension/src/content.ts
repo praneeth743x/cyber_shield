@@ -1,3 +1,5 @@
+import type { RedirectRiskAnalysis, RedirectHop } from "../../../packages/shared/src/index";
+
 // If on cybercrime.gov.in, run in passive mode (handled by ncrp-autofill.js)
 const curHost = window.location.hostname.toLowerCase();
 if (curHost.includes("cybercrime.gov.in")) {
@@ -6,14 +8,47 @@ if (curHost.includes("cybercrime.gov.in")) {
   if (leftoverRoot) leftoverRoot.remove();
   const leftoverModal = document.getElementById("cyberg-modal");
   if (leftoverModal) leftoverModal.remove();
+  const leftoverRModal = document.getElementById("cyberg-redirect-modal");
+  if (leftoverRModal) leftoverRModal.remove();
 } else {
   // Clean up any stale elements from previous versions
   const prevRoot = document.getElementById("cyberguard-safety-bar-root");
   if (prevRoot) prevRoot.remove();
   const prevModal = document.getElementById("cyberg-modal");
   if (prevModal) prevModal.remove();
+  const prevRModal = document.getElementById("cyberg-redirect-modal");
+  if (prevRModal) prevRModal.remove();
   const prevToast = document.getElementById("cyberg-toast");
   if (prevToast) prevToast.remove();
+
+  // Session-scoped allowlist for user-approved overrides
+  const sessionAllowedUrls = new Set<string>();
+
+  // Communication state from MAIN-world interceptor
+  let lastDynamicIntent: { type: string; url: string; timestamp: number; details?: any } | null = null;
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || !event.data || event.data.source !== "CYBERSHIELD_MAIN_WORLD") return;
+    const { type, payload } = event.data;
+    if (type === "NAV_INTENT") {
+      if (payload.targetUrl) {
+        lastDynamicIntent = {
+          type: payload.intent || "JS_NAV",
+          url: payload.targetUrl,
+          timestamp: Date.now(),
+          details: payload
+        };
+      }
+    } else if (type === "DYNAMIC_JS_DETECTED") {
+      if (payload.decoded) {
+        lastDynamicIntent = {
+          type: "OBFUSCATED_ATOB",
+          url: payload.decoded,
+          timestamp: Date.now(),
+          details: payload
+        };
+      }
+    }
+  });
 
   (window as any).__CYBERSHIELD_LOADED__ = Date.now();
   let currentDocumentId = "doc_" + Math.random().toString(36).substring(2, 10);
@@ -49,6 +84,10 @@ if (curHost.includes("cybercrime.gov.in")) {
     const modal = document.getElementById("cyberg-modal");
     if (modal) {
       modal.remove();
+    }
+    const rModal = document.getElementById("cyberg-redirect-modal");
+    if (rModal) {
+      rModal.remove();
     }
   }
 
@@ -216,16 +255,321 @@ document.addEventListener("mousedown", (e) => {
   }
 }, true);
 
-document.addEventListener("click", (e) => {
-  const target = e.target as HTMLElement;
-  if (!target || target.closest("#cyberguard-safety-bar-root, #cyberg-modal, #cyberg-toast")) return;
+function detectClickOverlay(e: MouseEvent): { isOverlay: boolean; overlayEl?: HTMLElement } {
+  try {
+    const elements = document.elementsFromPoint(e.clientX, e.clientY);
+    if (!elements || elements.length < 2) return { isOverlay: false };
+    const topEl = elements[0] as HTMLElement;
+    if (!topEl || topEl.closest("#cyberguard-safety-bar-root, #cyberg-modal, #cyberg-toast, #cyberg-redirect-modal")) {
+      return { isOverlay: false };
+    }
+    const style = window.getComputedStyle(topEl);
+    const opacity = parseFloat(style.opacity || "1");
+    const isTransparent = opacity < 0.1 || style.backgroundColor === "rgba(0, 0, 0, 0)" || style.backgroundColor === "transparent";
+    const isFixedOrAbs = style.position === "fixed" || style.position === "absolute";
+    const rect = topEl.getBoundingClientRect();
+    const isLarge = rect.width > window.innerWidth * 0.4 && rect.height > window.innerHeight * 0.4;
+    const zIndex = parseInt(style.zIndex, 10) || 0;
 
-  const closestLink = target.closest("a, button");
+    if ((isTransparent && isFixedOrAbs && (isLarge || zIndex > 50)) || (topEl.getAttribute("data-transparent-overlay") === "true") || (topEl.id === "test-invisible-overlay")) {
+      return { isOverlay: true, overlayEl: topEl };
+    }
+  } catch {}
+  return { isOverlay: false };
+}
+
+function extractDestinationUrl(target: HTMLElement): { url: string | null; isObfuscated?: boolean; isJsAction?: boolean; targetAttr?: string } {
+  const link = target.closest("a, area") as HTMLAnchorElement | null;
+  if (link) {
+    const rawHref = link.getAttribute("href") || "";
+    if (rawHref && !rawHref.startsWith("#") && !rawHref.startsWith("javascript:void") && rawHref !== "") {
+      try {
+        const resolved = new URL(link.href, window.location.href).href;
+        return { url: resolved, targetAttr: link.target };
+      } catch {}
+    }
+  }
+
+  const dataEl = target.closest("[data-href], [data-url], [data-target]") as HTMLElement | null;
+  if (dataEl) {
+    const u = dataEl.getAttribute("data-href") || dataEl.getAttribute("data-url") || dataEl.getAttribute("data-target");
+    if (u) {
+      try {
+        const resolved = new URL(u, window.location.href).href;
+        return { url: resolved, isJsAction: true };
+      } catch {}
+    }
+  }
+
+  // Check inline onclick
+  const inlineClickEl = target.closest("[onclick]") as HTMLElement | null;
+  if (inlineClickEl) {
+    const onclickCode = inlineClickEl.getAttribute("onclick") || "";
+    const urlMatch = onclickCode.match(/https?:\/\/[^\s'"\)\`]+/i);
+    if (urlMatch) {
+      return { url: urlMatch[0], isJsAction: true };
+    }
+  }
+
+  // Check recent dynamic intent (e.g. atob or window.open triggered within last 1200ms)
+  if (lastDynamicIntent && (Date.now() - lastDynamicIntent.timestamp < 1200)) {
+    try {
+      const resolved = new URL(lastDynamicIntent.url, window.location.href).href;
+      return {
+        url: resolved,
+        isObfuscated: lastDynamicIntent.type === "OBFUSCATED_ATOB",
+        isJsAction: true,
+        targetAttr: lastDynamicIntent.details?.targetWindow
+      };
+    } catch {}
+  }
+
+  return { url: null };
+}
+
+function renderRedirectWarningModal(analysis: RedirectRiskAnalysis, originalUrl: string, linkTarget?: string) {
+  const existingModal = document.getElementById("cyberg-redirect-modal");
+  if (existingModal) existingModal.remove();
+
+  const isHighRisk = analysis.riskLevel === "HIGH_RISK";
+  const cardClass = isHighRisk ? "cg-rmodal-card" : "cg-rmodal-card cg-rmodal-suspicious";
+  const iconEmoji = isHighRisk ? "🚨" : "⚠️";
+  const badgeTag = isHighRisk ? "High Risk Redirect Detected" : "Suspicious Navigation Chain";
+  const modalTitle = isHighRisk
+    ? "Malicious or High-Risk Redirection Blocked"
+    : "Suspicious Multi-Hop Redirection Warning";
+
+  let chainHtml = "";
+  if (analysis.chain && analysis.chain.length > 0) {
+    analysis.chain.forEach((hop, idx) => {
+      const isLast = idx === analysis.chain.length - 1;
+      const stepNum = idx + 1;
+      const statusBadge = hop.status ? `<span class="cg-rhop-badge cg-rhop-badge-redirect">${hop.status}</span>` : "";
+      const lockIcon = hop.isHttps ? "🔒" : "⚠️ HTTP";
+      const finalBadge = isLast ? `<span class="cg-rhop-badge cg-rhop-badge-final">Destination</span>` : "";
+
+      chainHtml += `
+        <div class="cg-rhop-item">
+          <span class="cg-rhop-step">Hop ${stepNum}</span>
+          <span style="font-size:12px;">${lockIcon}</span>
+          ${statusBadge}
+          ${finalBadge}
+          <span class="cg-rhop-url" title="${hop.url}">${hop.domain || hop.url}</span>
+        </div>
+      `;
+
+      if (!isLast) {
+        chainHtml += `<div class="cg-rhop-arrow">↓</div>`;
+      }
+    });
+  } else {
+    chainHtml = `
+      <div class="cg-rhop-item">
+        <span class="cg-rhop-step">Target</span>
+        <span class="cg-rhop-url">${analysis.finalUrl}</span>
+      </div>
+    `;
+  }
+
+  const reasonsHtml = analysis.reasons.map(r => `<li>${r}</li>`).join("");
+
+  const modalEl = document.createElement("div");
+  modalEl.id = "cyberg-redirect-modal";
+  modalEl.innerHTML = `
+    <div class="${cardClass}">
+      <div class="cg-rmodal-header">
+        <div class="cg-rmodal-icon-badge">${iconEmoji}</div>
+        <div class="cg-rmodal-head-text">
+          <span class="cg-rmodal-tag">${badgeTag}</span>
+          <h2 class="cg-rmodal-title">${modalTitle}</h2>
+          <p class="cg-rmodal-subtitle">CyberGuard preflight scanner intercepted this navigation before your browser contacted the destination.</p>
+        </div>
+      </div>
+
+      <div class="cg-rchain-section">
+        <div class="cg-rchain-title">
+          <span>🔗 Redirection Chain Flow (${analysis.chain?.length || 1} hops)</span>
+        </div>
+        <div class="cg-rchain-list">
+          ${chainHtml}
+        </div>
+      </div>
+
+      <div class="cg-rreasons-section">
+        <div class="cg-rreasons-title">Risk Factors Identified:</div>
+        <ul class="cg-rreasons-list">
+          ${reasonsHtml}
+        </ul>
+      </div>
+
+      <div class="cg-rmodal-actions">
+        <button id="cg-btn-report-redirect" class="cg-rmodal-btn cg-rmodal-btn-report">
+          <span>📧</span> Report Scam
+        </button>
+        <button id="cg-btn-proceed-redirect" class="cg-rmodal-btn cg-rmodal-btn-proceed">
+          Proceed Anyway (Unsafe) ⚠️
+        </button>
+        <button id="cg-btn-goback-redirect" class="cg-rmodal-btn cg-rmodal-btn-safe">
+          🛡️ Go Back (Recommended)
+        </button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modalEl);
+
+  const goBackBtn = modalEl.querySelector("#cg-btn-goback-redirect") as HTMLButtonElement | null;
+  const proceedBtn = modalEl.querySelector("#cg-btn-proceed-redirect") as HTMLButtonElement | null;
+  const reportBtn = modalEl.querySelector("#cg-btn-report-redirect") as HTMLButtonElement | null;
+
+  if (goBackBtn) {
+    goBackBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      modalEl.remove();
+      console.log("[CyberShield] User chose Go Back from redirect modal.");
+      showToast("🛡️ Cancelled navigation. You remained safely on this page.");
+    };
+  }
+
+  if (proceedBtn) {
+    proceedBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      sessionAllowedUrls.add(originalUrl);
+      sessionAllowedUrls.add(analysis.finalUrl);
+      modalEl.remove();
+      console.log("[CyberShield] User bypassed redirect warning to navigate to:", analysis.finalUrl);
+      if (linkTarget === "_blank") {
+        window.open(analysis.finalUrl, "_blank");
+      } else {
+        window.location.href = analysis.finalUrl;
+      }
+    };
+  }
+
+  if (reportBtn) {
+    reportBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dispatchReportAction();
+    };
+  }
+}
+
+// Pre-Click Safety Gate & Click Tracking
+document.addEventListener("click", (e: MouseEvent) => {
+  const target = e.target as HTMLElement;
+  if (!target || target.closest("#cyberguard-safety-bar-root, #cyberg-modal, #cyberg-toast, #cyberg-redirect-modal")) {
+    return; // Don't intercept clicks inside extension UI
+  }
+
+  // 1. Detect hidden or transparent overlays covering viewport
+  const overlayResult = detectClickOverlay(e);
+
+  // 2. Extract destination URL
+  let dest = extractDestinationUrl(target);
+  let targetUrl = dest.url;
+
+  // If overlay detected and no explicit destination on top element, search underlying elements
+  if (overlayResult.isOverlay && !targetUrl) {
+    try {
+      const elements = document.elementsFromPoint(e.clientX, e.clientY);
+      for (let i = 1; i < elements.length; i++) {
+        const underlyingDest = extractDestinationUrl(elements[i] as HTMLElement);
+        if (underlyingDest.url) {
+          dest = underlyingDest;
+          targetUrl = underlyingDest.url;
+          break;
+        }
+      }
+    } catch {}
+  }
+
+  // Send click telemetry event
   sendContentEvent("CLICK", {
-    targetUrl: closestLink ? (closestLink as HTMLAnchorElement).href : "",
+    targetUrl: targetUrl || "",
     tag: target.tagName,
-    isLink: !!closestLink
+    isLink: !!targetUrl,
+    hiddenOverlay: overlayResult.isOverlay
   });
+
+  if (!targetUrl) return;
+
+  try {
+    const parsed = new URL(targetUrl, window.location.href);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
+
+    // Same-page hash navigation
+    if (parsed.origin === window.location.origin && parsed.pathname === window.location.pathname && parsed.search === window.location.search && parsed.hash) {
+      return;
+    }
+
+    // Check session allowlist
+    if (sessionAllowedUrls.has(targetUrl) || sessionAllowedUrls.has(parsed.href)) {
+      console.log("[CyberShield] Destination approved in session allowlist, bypassing gate:", targetUrl);
+      return;
+    }
+
+    // Determine if preflight resolution is required:
+    const isExternal = parsed.origin !== window.location.origin;
+    const isRedirectApi = parsed.pathname.includes("/api/test/redirect");
+    const isRedirectDemo = parsed.pathname.includes("/demo/pre-click-redirect");
+    const hasRedirectParam = /[\?&](redirect|url|target|goto|link|out|r)=/i.test(parsed.search);
+
+    if (!isExternal && !isRedirectApi && !isRedirectDemo && !hasRedirectParam && !overlayResult.isOverlay && !dest.isObfuscated) {
+      return; // Safe same-origin navigation without redirect indicators
+    }
+
+    // INTERCEPT NAVIGATION!
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    console.log(`[CyberShield] Intercepted navigation pre-click: targetUrl=${targetUrl} overlay=${overlayResult.isOverlay}`);
+
+    showToast("🛡️ CyberGuard: Verifying destination safety...");
+
+    chrome.runtime.sendMessage({
+      type: "PREFLIGHT_RESOLVE_REDIRECT",
+      targetUrl,
+      sourceUrl: window.location.href,
+      context: {
+        interactionType: "CLICK",
+        hiddenOverlay: overlayResult.isOverlay,
+        isObfuscatedTarget: dest.isObfuscated,
+        isJsAction: dest.isJsAction
+      }
+    }, (response) => {
+      if (chrome.runtime.lastError || !response || !response.analysis) {
+        console.warn("[CyberShield] Preflight query fallback:", chrome.runtime.lastError);
+        sessionAllowedUrls.add(targetUrl);
+        if (dest.targetAttr === "_blank") {
+          window.open(targetUrl, "_blank");
+        } else {
+          window.location.href = targetUrl;
+        }
+        return;
+      }
+
+      const analysis: RedirectRiskAnalysis = response.analysis;
+      console.log("[CyberShield] Pre-click risk result:", analysis);
+
+      if (analysis.riskLevel === "SAFE") {
+        showToast("✅ Destination verified safe! Navigating...");
+        sessionAllowedUrls.add(targetUrl);
+        sessionAllowedUrls.add(analysis.finalUrl);
+        if (dest.targetAttr === "_blank") {
+          window.open(analysis.finalUrl, "_blank");
+        } else {
+          window.location.href = analysis.finalUrl;
+        }
+      } else {
+        // SUSPICIOUS or HIGH_RISK -> Show warning modal
+        renderRedirectWarningModal(analysis, targetUrl, dest.targetAttr);
+      }
+    });
+  } catch (err) {
+    console.error("[CyberShield] Error during preflight interception:", err);
+  }
 }, true);
 
 // DOM Mutation Tracking

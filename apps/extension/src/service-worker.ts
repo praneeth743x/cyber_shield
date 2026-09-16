@@ -1,4 +1,4 @@
-import type { SecuritySession, SecurityEvent, Signal, VisualEvidence } from "../../../packages/shared/src/index";
+import type { SecuritySession, SecurityEvent, Signal, VisualEvidence, RedirectHop, RedirectRiskAnalysis } from "../../../packages/shared/src/index";
 
 const BACKEND_BASE = "https://cyber-shield-web-seven.vercel.app";
 const API_ENDPOINT = `${BACKEND_BASE}/api/incidents`;
@@ -64,6 +64,318 @@ function extractDomain(url?: string): string | null {
   } catch {
     return null;
   }
+}
+
+// -------------------------------------------------------------
+// PRE-CLICK REDIRECT ENGINE: Cache, Preflight Resolver, & Risk
+// -------------------------------------------------------------
+interface CachedRedirectResolution {
+  targetUrl: string;
+  finalUrl: string;
+  chain: RedirectHop[];
+  timestamp: number;
+}
+const redirectResolutionCache = new Map<string, CachedRedirectResolution>();
+const REDIRECT_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+async function resolveRedirectChain(
+  initialUrl: string,
+  maxHops = 5,
+  timeoutMs = 2500
+): Promise<{ chain: RedirectHop[]; finalUrl: string; timedOut: boolean; error?: string }> {
+  // Check resolution cache first
+  const cached = redirectResolutionCache.get(initialUrl);
+  if (cached && (Date.now() - cached.timestamp < REDIRECT_CACHE_TTL_MS)) {
+    console.log(`[CyberShield] Using cached redirect resolution for: ${initialUrl} -> ${cached.finalUrl} (${cached.chain.length} hops)`);
+    return {
+      chain: cached.chain,
+      finalUrl: cached.finalUrl,
+      timedOut: false
+    };
+  }
+
+  const chain: RedirectHop[] = [];
+  const visited = new Set<string>();
+  let currentUrl = initialUrl;
+  let timedOut = false;
+  const overallStart = Date.now();
+
+  for (let hop = 0; hop < maxHops; hop++) {
+    if (Date.now() - overallStart > timeoutMs) {
+      timedOut = true;
+      console.warn(`[CyberShield] Preflight redirect resolution exceeded timeout ${timeoutMs}ms at hop ${hop}`);
+      break;
+    }
+
+    if (visited.has(currentUrl)) {
+      console.warn(`[CyberShield] Circular redirect loop detected at: ${currentUrl}`);
+      chain.push({
+        url: currentUrl,
+        redirectType: "HTTP_3XX",
+        domain: extractDomain(currentUrl) || "unknown",
+        isHttps: currentUrl.startsWith("https:"),
+        targetUrl: currentUrl,
+        durationMs: 0
+      });
+      break;
+    }
+    visited.add(currentUrl);
+
+    const remainingTime = Math.max(250, timeoutMs - (Date.now() - overallStart));
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), remainingTime);
+    const hopStart = Date.now();
+
+    try {
+      let response: Response;
+      try {
+        response = await fetch(currentUrl, {
+          method: "HEAD",
+          redirect: "manual",
+          credentials: "omit",
+          signal: ctrl.signal
+        });
+      } catch (headErr: any) {
+        if (ctrl.signal.aborted) throw headErr;
+        // Some web servers reject HEAD with 405 Method Not Allowed or 403. Fallback to GET.
+        response = await fetch(currentUrl, {
+          method: "GET",
+          redirect: "manual",
+          credentials: "omit",
+          headers: { Range: "bytes=0-0" },
+          signal: ctrl.signal
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+
+      const durationMs = Date.now() - hopStart;
+      const status = response.status;
+      const location = response.headers.get("location");
+      const isRedirect = (status >= 300 && status < 400) || (status === 200 && response.headers.get("refresh") !== null);
+
+      console.log(`[PREFLIGHT_HOP_DETECTED]\nhopIndex=${hop}\nurl=${currentUrl}\nstatus=${status}\nlocation=${location || "none"}`);
+
+      let uDomain = "unknown";
+      let isHttps = false;
+      try {
+        const parsed = new URL(currentUrl);
+        uDomain = parsed.hostname;
+        isHttps = parsed.protocol === "https:";
+      } catch {}
+
+      if (isRedirect && location) {
+        let nextUrl = location;
+        try {
+          nextUrl = new URL(location, currentUrl).href;
+        } catch {}
+
+        chain.push({
+          url: currentUrl,
+          status,
+          redirectType: "HTTP_3XX",
+          targetUrl: nextUrl,
+          domain: uDomain,
+          isHttps,
+          durationMs
+        });
+        currentUrl = nextUrl;
+      } else {
+        chain.push({
+          url: currentUrl,
+          status,
+          redirectType: "FINAL",
+          domain: uDomain,
+          isHttps,
+          durationMs
+        });
+        break;
+      }
+    } catch (err: any) {
+      clearTimeout(timer);
+      if (ctrl.signal.aborted) {
+        timedOut = true;
+      }
+      let uDomain = "unknown";
+      let isHttps = false;
+      try {
+        const parsed = new URL(currentUrl);
+        uDomain = parsed.hostname;
+        isHttps = parsed.protocol === "https:";
+      } catch {}
+
+      chain.push({
+        url: currentUrl,
+        redirectType: "FINAL",
+        domain: uDomain,
+        isHttps,
+        durationMs: Date.now() - hopStart
+      });
+      break;
+    }
+  }
+
+  const finalUrl = chain.length > 0 ? (chain[chain.length - 1].targetUrl || chain[chain.length - 1].url) : currentUrl;
+  console.log(`[REDIRECT_CHAIN_RESOLVED]\nhopsCount=${chain.length}\nfinalUrl=${finalUrl}\ndurationMs=${Date.now() - overallStart}`);
+
+  const resolution = { chain, finalUrl, timedOut };
+  redirectResolutionCache.set(initialUrl, {
+    targetUrl: initialUrl,
+    finalUrl,
+    chain,
+    timestamp: Date.now()
+  });
+
+  // Limit cache size to 500
+  if (redirectResolutionCache.size > 500) {
+    const oldestKey = redirectResolutionCache.keys().next().value;
+    if (oldestKey) redirectResolutionCache.delete(oldestKey);
+  }
+
+  return resolution;
+}
+
+function evaluateRedirectRisk(
+  initialUrl: string,
+  finalUrl: string,
+  chain: RedirectHop[],
+  context: any = {},
+  sourceUrl?: string
+): RedirectRiskAnalysis {
+  const reasons: string[] = [];
+  const flags: RedirectRiskAnalysis["flags"] = {};
+  let score = 0;
+
+  let initialDomain = "";
+  let finalDomain = "";
+  let sourceDomain = "";
+  let isSourceHttps = true;
+  let isFinalHttps = true;
+
+  try {
+    const initU = new URL(initialUrl);
+    initialDomain = initU.hostname.toLowerCase();
+  } catch {}
+
+  try {
+    const finU = new URL(finalUrl);
+    finalDomain = finU.hostname.toLowerCase();
+    isFinalHttps = finU.protocol === "https:";
+  } catch {}
+
+  if (sourceUrl) {
+    try {
+      const srcU = new URL(sourceUrl);
+      sourceDomain = srcU.hostname.toLowerCase();
+      isSourceHttps = srcU.protocol === "https:";
+    } catch {}
+  }
+
+  // 1. HTTPS Downgrade Check
+  if (isSourceHttps && !isFinalHttps) {
+    flags.isHttpsDowngrade = true;
+    reasons.push("HTTPS Downgrade detected: Secure connection dropped to unencrypted HTTP.");
+    score += 45;
+  }
+
+  // 2. Raw IP Address Check
+  const ipv4Regex = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/;
+  const isIp = ipv4Regex.test(finalDomain) || (finalDomain.startsWith("[") && finalDomain.endsWith("]"));
+  if (isIp) {
+    flags.isIpAddress = true;
+    reasons.push(`Destination uses a raw IP address (${finalDomain}) instead of a verified domain.`);
+    score += 40;
+  }
+
+  // 3. Excessive Cross-Domain Hops Check
+  const uniqueDomains = new Set<string>();
+  if (sourceDomain) uniqueDomains.add(sourceDomain);
+  for (const hop of chain) {
+    if (hop.domain && hop.domain !== "unknown") {
+      uniqueDomains.add(hop.domain.toLowerCase());
+    }
+  }
+  if (finalDomain) uniqueDomains.add(finalDomain);
+
+  if (uniqueDomains.size > 2 || chain.length >= 3) {
+    flags.isExcessiveHops = true;
+    reasons.push(`Multi-hop redirection chain detected (${chain.length} hops across ${uniqueDomains.size} domains).`);
+    score += 30;
+  }
+
+  // 4. Betting / Gambling / Scam Keyword Check
+  const suspiciousKeywords = [
+    "1xbet", "1xlite", "betting", "bet", "casino", "gambling", "slots", "poker",
+    "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "dafabet",
+    "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet",
+    "verify-kyc", "pan-update", "bank-secure", "win-cash", "free-gift", "gift-card-claim",
+    "telegram-airdrop", "earnmoney", "crypto-reward", "claim-bonus", "apk-download"
+  ];
+
+  const fullChainUrls = [initialUrl, finalUrl, ...chain.map(h => h.url)].join(" ").toLowerCase();
+  const matchedKeywords = suspiciousKeywords.filter(kw => fullChainUrls.includes(kw));
+  if (matchedKeywords.length > 0) {
+    flags.hasBettingOrScamKeywords = true;
+    reasons.push(`Detected high-risk scam/gambling patterns: ${matchedKeywords.slice(0, 3).join(", ")}.`);
+    score += 50;
+  }
+
+  // 5. Punycode / Homograph Impersonation Check
+  const hasPunycode = initialDomain.startsWith("xn--") || finalDomain.startsWith("xn--") ||
+    chain.some(h => h.domain.startsWith("xn--"));
+  if (hasPunycode) {
+    flags.isPunycodeOrHomograph = true;
+    reasons.push("Punycode domain detected (often used for spoofing trusted brands).");
+    score += 55;
+  }
+
+  // 6. Hidden Click Overlay Check (Clickjacking)
+  if (context.hiddenOverlay || context.overlayDetected) {
+    flags.isHiddenOverlay = true;
+    reasons.push("Click intercepted by an invisible or floating overlay layer covering the viewport.");
+    score += 60;
+  }
+
+  // 7. Obfuscated Target URL (Base64 / Hex atob decoded)
+  if (context.isObfuscatedTarget) {
+    flags.isObfuscatedTarget = true;
+    reasons.push("Destination URL was dynamically extracted from obfuscated strings (atob decoding).");
+    score += 45;
+  }
+
+  // 8. Circular Redirect Loop Check
+  const hasLoop = chain.some((h, idx) => chain.findIndex(x => x.url === h.url) !== idx);
+  if (hasLoop) {
+    flags.isCircularRedirect = true;
+    reasons.push("Circular redirect loop detected in navigation chain.");
+    score += 35;
+  }
+
+  // 9. Timeout / Unreachable Check
+  if (context.timeout || context.unreachable) {
+    flags.isUnreachableOrTimedOut = true;
+    reasons.push("Destination could not be pre-verified within the safety timeout window.");
+    score += 25;
+  }
+
+  let riskLevel: "SAFE" | "SUSPICIOUS" | "HIGH_RISK" = "SAFE";
+  if (score >= 45 || flags.isHiddenOverlay || flags.hasBettingOrScamKeywords || flags.isHttpsDowngrade || flags.isPunycodeOrHomograph) {
+    riskLevel = "HIGH_RISK";
+  } else if (score >= 20 || flags.isExcessiveHops || flags.isIpAddress || flags.isUnreachableOrTimedOut) {
+    riskLevel = "SUSPICIOUS";
+  }
+
+  console.log(`[PRECLICK_RISK_DECISION]\nriskLevel=${riskLevel}\nscore=${score}\nreasonsCount=${reasons.length}`);
+
+  return {
+    riskLevel,
+    score: Math.min(100, score),
+    reasons: reasons.length > 0 ? reasons : ["Link destination verified safe by preflight scanner."],
+    chain,
+    initialUrl,
+    finalUrl,
+    flags
+  };
 }
 
 async function ensureContentScriptReady(tabId: number, url?: string): Promise<boolean> {
@@ -674,8 +986,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const tabId = sender.tab?.id;
   if (!tabId) return;
   
-  // If this is an explicit user report action from this tab, always accept and bind active tab!
-  if (message.type === "INITIATE_NCRP_REPORT" || message.type === "SUBMIT_REPORT") {
+  // If this is an explicit user report action or pre-click safety check from this tab, always accept and bind active tab!
+  if (message.type === "INITIATE_NCRP_REPORT" || message.type === "SUBMIT_REPORT" || message.type === "PREFLIGHT_RESOLVE_REDIRECT") {
     activeMonitoredTabId = tabId;
   } else {
     // If sender.tab is active according to Chrome, keep activeMonitoredTabId aligned
@@ -693,6 +1005,61 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   
   let session = sessions.get(tabId);
   if (!session) session = createSession(tabId, sender.tab?.url);
+
+  if (message.type === "PREFLIGHT_RESOLVE_REDIRECT") {
+    const { targetUrl, context, sourceUrl } = message;
+    console.log(`[PRECLICK_ANALYSIS_STARTED]\ntargetUrl=${targetUrl}\ninteraction=${context?.interactionType || "CLICK"}`);
+    resolveRedirectChain(targetUrl, 5, 2500)
+      .then((resolution) => {
+        const analysis = evaluateRedirectRisk(targetUrl, resolution.finalUrl, resolution.chain, context, sourceUrl);
+        if (session) {
+          session.lastRedirectRisk = analysis;
+          if (analysis.riskLevel === "HIGH_RISK") {
+            const clickEvent: SecurityEvent = {
+              eventId: "evt_" + Math.random().toString(36).substring(2, 10),
+              sessionId: session.sessionId,
+              tabId: session.tabId,
+              frameId: 0,
+              documentId: session.currentDocumentId || "unknown",
+              timestamp: Date.now(),
+              type: "PRECLICK_SUSPICIOUS",
+              source: "preclick-engine",
+              confidence: 0.95,
+              context: {
+                targetUrl,
+                finalUrl: resolution.finalUrl,
+                reasons: analysis.reasons
+              }
+            };
+            appendEvent(session, clickEvent);
+            addSignal(session, "MULTIPLE_REDIRECTS", 0.95, analysis.reasons.join(" "), clickEvent, {
+              targetUrl,
+              finalUrl: resolution.finalUrl
+            });
+          }
+        }
+        sendResponse({ success: true, analysis });
+      })
+      .catch((err) => {
+        console.error("[CyberShield] Preflight error:", err);
+        const fallbackAnalysis = evaluateRedirectRisk(
+          targetUrl,
+          targetUrl,
+          [
+            {
+              url: targetUrl,
+              redirectType: "FINAL",
+              domain: extractDomain(targetUrl) || "unknown",
+              isHttps: targetUrl.startsWith("https:")
+            }
+          ],
+          { ...context, unreachable: true },
+          sourceUrl
+        );
+        sendResponse({ success: false, error: err.message, analysis: fallbackAnalysis });
+      });
+    return true;
+  }
   
   if (message.type === "CONTENT_EVENT") {
     if (message.eventType === "DOCUMENT_LOADED") {

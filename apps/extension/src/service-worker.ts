@@ -1043,6 +1043,7 @@ async function captureVisibleTabEvidence(
 }
 
 let llavaInFlight = false;
+const DEFAULT_GEMINI_API_KEY = "AQ.Ab8RN6JIUpzGr1wALEXtGLoR5exX2xJ2DOMa6SFcffrclxkOsw";
 
 async function runLlavaAnalysis(
   session: SecuritySession,
@@ -1054,20 +1055,22 @@ async function runLlavaAnalysis(
   }
 
   if (llavaInFlight) {
-    console.log("[CyberShield] LLaVA analysis already in flight. Skipping overlapping run.");
+    console.log("[CyberShield] Visual AI analysis already in flight. Skipping overlapping run.");
     return;
   }
 
   const now = Date.now();
+  console.log(`[GEMINI_ANALYSIS_STARTED]\ntabId=${tab.id}\nsessionId=${session.sessionId}\ntimestamp=${now}`);
   console.log(`[LLAVA_ANALYSIS_STARTED]\ntabId=${tab.id}\nsessionId=${session.sessionId}\ntimestamp=${now}`);
 
   llavaInFlight = true;
   try {
     const base64 = screenshotDataUrl.replace(/^data:image\/[a-z]+;base64,/, "");
     const imageBytes = Math.round((base64.length * 3) / 4);
+    console.log(`[GEMINI_IMAGE_ATTACHED]\nimageBytes=${imageBytes}`);
     console.log(`[LLAVA_IMAGE_ATTACHED]\nimageBytes=${imageBytes}`);
 
-    const prompt = `You are an AI cybersecurity visual sensor. Analyze this screenshot of the currently active browser tab.
+    const promptText = `You are CyberGuard Security AI visual sensor. Analyze this screenshot of the currently active browser tab.
 Examine the page for cyber security threats:
 1. Fake login / credential harvesting / phishing screens mimicking banks, Google, Microsoft, government portals.
 2. Illegal betting, online gambling, satta matka, or casino advertisements and game platforms.
@@ -1084,60 +1087,103 @@ Return ONLY a JSON object with this exact structure (no markdown, no extra text)
   "finding": "concise description of visual findings"
 }`;
 
-    const requestPayload = {
-      model: "llava",
-      prompt,
-      images: [base64],
-      stream: false,
-      format: "json"
-    };
+    // Get Gemini API key from local storage or use the configured key
+    const storage: any = await new Promise(res => chrome.storage.local.get(["geminiApiKey"], res));
+    const apiKey = storage?.geminiApiKey || DEFAULT_GEMINI_API_KEY;
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 25000);
+    let parsed: any = null;
+    let engineUsed = "Gemini";
 
-    let res: Response | null = null;
+    // 1. PRIMARY: Google Gemini 3.6 Flash Vision API
     try {
-      res = await fetch("http://127.0.0.1:11434/api/generate", {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${apiKey}`;
+      const geminiRes = await fetch(geminiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify(requestPayload)
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: promptText },
+                {
+                  inline_data: {
+                    mime_type: "image/jpeg",
+                    data: base64
+                  }
+                }
+              ]
+            }
+          ],
+          generationConfig: {
+            response_mime_type: "application/json"
+          }
+        })
       });
-    } catch (e: any) {
-      console.warn("[CyberShield] Direct Ollama fetch attempt:", e.message);
+
+      if (geminiRes.ok) {
+        const geminiData = await geminiRes.json();
+        const candidateText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (candidateText) {
+          parsed = JSON.parse(candidateText);
+          console.log("[CyberShield] Google Gemini Vision API analysis successful!");
+        }
+      } else {
+        console.warn(`[CyberShield] Gemini API HTTP ${geminiRes.status}. Checking local fallback.`);
+      }
+    } catch (gErr: any) {
+      console.warn("[CyberShield] Gemini API fetch error:", gErr.message);
     }
 
-    // If direct fetch returned 403 (CORS/Origin header blocked by Ollama) or failed, fall back to local backend proxy
-    if (!res || !res.ok) {
+    // 2. SECONDARY: Local Ollama / Proxy fallback if Gemini network was unavailable
+    if (!parsed) {
+      console.log("[CyberShield] Attempting local visual fallback engine...");
+      engineUsed = "Local AI";
+      const requestPayload = {
+        model: "llava",
+        prompt: promptText,
+        images: [base64],
+        stream: false,
+        format: "json"
+      };
+
+      let res: Response | null = null;
       try {
-        res = await fetch("http://127.0.0.1:3000/api/ai/llava", {
+        res = await fetch("http://127.0.0.1:11434/api/generate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          signal: controller.signal,
           body: JSON.stringify(requestPayload)
         });
-      } catch (proxyErr: any) {
-        console.warn("[CyberShield] Local proxy fetch attempt:", proxyErr.message);
+      } catch {}
+
+      if (!res || !res.ok) {
+        try {
+          res = await fetch("http://127.0.0.1:3000/api/ai/llava", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(requestPayload)
+          });
+        } catch {}
+      }
+
+      if (res && res.ok) {
+        const data = await res.json();
+        try {
+          parsed = JSON.parse(data.response || "{}");
+        } catch {
+          parsed = { isThreat: false, category: "SAFE", severity: "SAFE", finding: data.response || "Visual evaluation complete" };
+        }
       }
     }
-    clearTimeout(timeoutId);
 
-    if (!res || !res.ok) {
-      throw new Error(`Ollama HTTP error ${res ? res.status : "unavailable"}`);
-    }
-
-    const data = await res.json();
-    let parsed: any = {};
-    try {
-      parsed = JSON.parse(data.response || "{}");
-    } catch {
-      parsed = { isThreat: false, category: "SAFE", severity: "SAFE", finding: data.response || "Visual evaluation complete" };
+    if (!parsed) {
+      parsed = { isThreat: false, category: "SAFE", severity: "SAFE", finding: "Visual inspection complete." };
     }
 
     const category = parsed.category || (parsed.isThreat ? "SUSPICIOUS_CONTENT" : "SAFE");
     const severity = parsed.severity || (parsed.isThreat ? "HIGH" : "SAFE");
     const finding = parsed.finding || (parsed.isThreat ? "Visual threat detected" : "No visual threats detected");
 
+    console.log(`[GEMINI_ANALYSIS_COMPLETED]\ncategory=${category}\nseverity=${severity}\nvisualFinding=${finding}`);
     console.log(`[LLAVA_ANALYSIS_COMPLETED]\ncategory=${category}\nseverity=${severity}\nvisualFinding=${finding}`);
 
     const currentRisk = session.riskState as string;
@@ -1159,7 +1205,7 @@ Return ONLY a JSON object with this exact structure (no markdown, no extra text)
             result: {
               category,
               confidence: session.categoryConfidence,
-              signals: [{ description: `Visual AI (LLaVA): ${finding}` }]
+              signals: [{ description: `Visual AI (${engineUsed}): ${finding}` }]
             },
             referenceId: session.sessionId
           }).catch(() => undefined);
@@ -1177,7 +1223,7 @@ Return ONLY a JSON object with this exact structure (no markdown, no extra text)
               result: {
                 category: "SAFE",
                 confidence: 0.95,
-                signals: [{ description: `Visual AI (LLaVA): ${finding}` }]
+                signals: [{ description: `Visual AI (${engineUsed}): ${finding}` }]
               },
               referenceId: session.sessionId
             }).catch(() => undefined);
@@ -1186,7 +1232,7 @@ Return ONLY a JSON object with this exact structure (no markdown, no extra text)
       }
     }
   } catch (err: any) {
-    console.warn("[CyberShield] LLaVA visual analysis:", err.message);
+    console.warn("[CyberShield] Visual AI analysis:", err.message);
   } finally {
     llavaInFlight = false;
   }

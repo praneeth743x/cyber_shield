@@ -1,6 +1,11 @@
-// If on cybercrime.gov.in, completely bypass normal security monitoring content script
-if (window.location.hostname.includes("cybercrime.gov.in")) {
-  console.log("[CG-TRACE][NCRP_PASSIVE_MODE] Normal security content script completely inactive on cybercrime.gov.in");
+// If on cybercrime.gov.in, mail.google.com, or accounts.google.com, bypass content script
+const curHost = window.location.hostname.toLowerCase();
+if (
+  curHost.includes("cybercrime.gov.in") ||
+  curHost.includes("mail.google.com") ||
+  curHost.includes("accounts.google.com")
+) {
+  console.log("[CG-TRACE][PASSIVE_MODE] Content script inactive on:", curHost);
 } else if ((window as any).__CYBERSHIELD_LOADED__) {
   console.log("[CyberShield] Content script already active in tab; requesting state.");
   try {
@@ -416,27 +421,6 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     });
 
     document.body.appendChild(container);
-
-    const modal = document.createElement("div");
-    modal.id = "cyberg-modal";
-    modal.innerHTML = `
-      <h2>Verify Identity</h2>
-      <p style="font-size:13px; color:#666;">To file an official cybercrime report, please enter the OTP sent to your registered mobile number.</p>
-      <input type="text" id="cyberg-otp" placeholder="••••" maxlength="4" />
-      <button id="cyberg-verify">Submit Complaint</button>
-      <div id="cyberg-modal-success" style="display:none; margin-top:15px; color:#2ecc71; font-weight:bold;">
-        ✅ Complaint Successfully Filed!<br><span style="font-size:11px; color:#555;">Reference ID: SIM-9X28F1</span>
-      </div>
-    `;
-    document.body.appendChild(modal);
-    
-    document.getElementById("cyberg-verify")?.addEventListener("click", () => {
-      document.getElementById("cyberg-verify").style.display = "none";
-      document.getElementById("cyberg-otp").style.display = "none";
-      document.getElementById("cyberg-modal-success").style.display = "block";
-      setTimeout(() => { modal.style.display = "none"; }, 4000);
-    });
-
   }
 
   // Set minimized class on root
@@ -446,14 +430,26 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     container.classList.remove('cg-minimized');
   }
 
-  // Immediate local betting domain check
-  const currUrl = window.location.href.toLowerCase();
+  // Immediate local betting domain check (strict hostname & path matching; ignores search engines / email / query params)
+  const currentHost = window.location.hostname.toLowerCase();
+  const currentPath = window.location.pathname.toLowerCase();
+  const isTrustedHost = (
+    currentHost.includes("google.") ||
+    currentHost.includes("gmail.") ||
+    currentHost.includes("microsoft.") ||
+    currentHost.includes("bing.com") ||
+    currentHost.includes("duckduckgo.com") ||
+    currentHost.includes("yahoo.com") ||
+    currentHost.includes("cybercrime.gov.in") ||
+    currentHost.includes("localhost")
+  );
+
   const bettingKeywords = [
     "1xbet", "1xlite", "1x", "betting", "bet", "casino", "gambling", "slots", "poker", 
     "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "bet24", "betway",
     "dafabet", "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet"
   ];
-  const isBettingDomain = bettingKeywords.some(kw => currUrl.includes(kw));
+  const isBettingDomain = !isTrustedHost && bettingKeywords.some(kw => currentHost.includes(kw) || currentPath.includes(kw));
 
   let effectiveState = state;
   if (isBettingDomain && (state === "SAFE" || state === "UNKNOWN" || state === "SCANNING")) {
@@ -529,30 +525,40 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     </div>
   `;
 
-  // Attach permanent event delegation for instant button responsiveness
-  if (!container.hasAttribute("data-listeners-attached")) {
-    container.setAttribute("data-listeners-attached", "true");
-    
-    container.addEventListener("click", (e) => {
-      const target = e.target as HTMLElement;
-      const reportBtn = target.closest("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp");
-      const detailsBtn = target.closest("#cg-btn-details");
+  // Attach direct button listeners on every render
+  const reportBtn = container.querySelector("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") as HTMLButtonElement | null;
+  const detailsBtn = container.querySelector("#cg-btn-details") as HTMLButtonElement | null;
 
-      if (reportBtn) {
-        e.preventDefault();
-        e.stopPropagation();
-        renderSafetyBarInternal("REPORT_DRAFTING");
-        chrome.runtime.sendMessage({ type: "INITIATE_NCRP_REPORT" });
-        return;
+  if (reportBtn) {
+    reportBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      console.log("[CyberShield] Report Incident button clicked!");
+      reportBtn.disabled = true;
+      reportBtn.innerText = "Dispatching... ⏳";
+      reportBtn.style.opacity = "0.75";
+      renderSafetyBarInternal("REPORT_DRAFTING");
+      try {
+        chrome.runtime.sendMessage({ type: "INITIATE_NCRP_REPORT" }, (res) => {
+          if (chrome.runtime.lastError) {
+            console.warn("[CyberShield] Runtime notice:", chrome.runtime.lastError.message);
+            if (chrome.runtime.lastError.message?.includes("invalidated")) {
+              alert("⚠️ CyberShield Extension was recently updated in Chrome.\n\nPlease refresh this tab (press F5) once so CyberShield can send the report.");
+            }
+          }
+        });
+      } catch (err: any) {
+        alert("⚠️ Please refresh this tab (press F5) once to connect CyberShield.");
       }
+    };
+  }
 
-      if (detailsBtn) {
-        e.preventDefault();
-        e.stopPropagation();
-        alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ILLEGAL BETTING / GAMBLING\nStatus: WARNING - Prohibited under Public Gambling Act & IT Rules.\nAction: Instant Email Evidence Dispatch to praneeth743x@gmail.com via Gmail.`);
-        return;
-      }
-    }, true);
+  if (detailsBtn) {
+    detailsBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ILLEGAL BETTING / GAMBLING\nStatus: WARNING - Prohibited under Public Gambling Act & IT Rules.\nAction: Instant Email Evidence Dispatch to praneeth743x@gmail.com via Gmail.`);
+    };
   }
 }
 }

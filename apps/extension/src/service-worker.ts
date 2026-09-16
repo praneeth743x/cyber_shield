@@ -25,7 +25,16 @@ function extractDomain(url?: string): string | null {
 
 async function ensureContentScriptReady(tabId: number, url?: string): Promise<boolean> {
   if (!url || !url.startsWith("http")) return false;
-  if (url.startsWith("chrome://") || url.startsWith("edge://") || url.startsWith("about:") || url.startsWith("chrome-extension://") || url.includes("cybercrime.gov.in")) {
+  const lower = url.toLowerCase();
+  if (
+    lower.startsWith("chrome://") ||
+    lower.startsWith("edge://") ||
+    lower.startsWith("about:") ||
+    lower.startsWith("chrome-extension://") ||
+    lower.includes("cybercrime.gov.in") ||
+    lower.includes("mail.google.com") ||
+    lower.includes("accounts.google.com")
+  ) {
     return false;
   }
 
@@ -115,7 +124,15 @@ async function monitorActiveTab(tabId: number, url?: string) {
   activeMonitoredTabId = tabId;
 
   if (!url || !url.startsWith("http")) return;
-  if (url.startsWith("chrome://") || url.startsWith("edge://") || url.startsWith("about:") || url.includes("cybercrime.gov.in")) {
+  const lower = url.toLowerCase();
+  if (
+    lower.startsWith("chrome://") ||
+    lower.startsWith("edge://") ||
+    lower.startsWith("about:") ||
+    lower.includes("cybercrime.gov.in") ||
+    lower.includes("mail.google.com") ||
+    lower.includes("accounts.google.com")
+  ) {
     return;
   }
 
@@ -540,7 +557,7 @@ chrome.downloads.onCreated.addListener((downloadItem) => {
   });
 });
 
-chrome.runtime.onMessage.addListener((message, sender) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Handle popup messages where sender.tab is undefined
   if (message.type === "TOGGLE_MONITORING") {
     if (message.enabled) {
@@ -562,16 +579,21 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   const tabId = sender.tab?.id;
   if (!tabId) return;
   
-  // If sender.tab is active according to Chrome, keep activeMonitoredTabId aligned
-  if (sender.tab?.active && activeMonitoredTabId !== tabId) {
+  // If this is an explicit user report action from this tab, always accept and bind active tab!
+  if (message.type === "INITIATE_NCRP_REPORT" || message.type === "SUBMIT_REPORT") {
     activeMonitoredTabId = tabId;
-  }
+  } else {
+    // If sender.tab is active according to Chrome, keep activeMonitoredTabId aligned
+    if (sender.tab?.active && activeMonitoredTabId !== tabId) {
+      activeMonitoredTabId = tabId;
+    }
 
-  // STRICT RULE: If tab is not the active monitored tab, IGNORE COMPLETELY!
-  if (activeMonitoredTabId !== null && tabId !== activeMonitoredTabId) {
-    console.log(`[CyberShield] IGNORE INACTIVE TAB tab=${tabId}`);
-    chrome.tabs.sendMessage(tabId, { type: "STOP_MONITORING" }).catch(() => {});
-    return;
+    // STRICT RULE: If tab is not the active monitored tab, IGNORE COMPLETELY for background events!
+    if (activeMonitoredTabId !== null && tabId !== activeMonitoredTabId) {
+      console.log(`[CyberShield] IGNORE INACTIVE TAB tab=${tabId}`);
+      chrome.tabs.sendMessage(tabId, { type: "STOP_MONITORING" }).catch(() => {});
+      return;
+    }
   }
   
   let session = sessions.get(tabId);
@@ -612,6 +634,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
       triggerScan(session, sender.tab!);
     }
   } else if (message.type === "SUBMIT_REPORT" || message.type === "INITIATE_NCRP_REPORT") {
+    try { sendResponse({ received: true, status: "DISPATCHING" }); } catch {}
     logTrace(session, "GMAIL_REPORT_INITIATED", { incidentId: session.sessionId });
     session.riskState = "REPORT_SENDING" as any;
 

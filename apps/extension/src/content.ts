@@ -232,12 +232,22 @@ function captureAndSendContent(triggerScan = false) {
       const hasAdultContent = adultPatterns.test(pageText) || adultPatterns.test(pageTitle) || adultPatterns.test(hostname);
 
       // 8. BETTING PLATFORM DETECTION
-      const BETTING_HOST_REGEX = /(^|\.)(1xbet|bet365|betway|dafabet|melbet|mostbet|parimatch|cricbet|fairplay|sky247|lotus365)\./i;
-      const isBettingPlatform = BETTING_HOST_REGEX.test(hostname) || hostname.endsWith(".bet") || hostname.endsWith(".casino");
+      const BETTING_DOMAIN_REGEX = /(^|[-.])(bet|bets|betting|casino|casinos|gambling|satta|matka|sportsbook|bookmaker|poker|slots|jackpot|roulette|aviator|rummy|winzo|daman|91club|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm)([-.]|$)/i;
+      const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
+      const BETTING_TEXT_REGEX = /\b(sports betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction game|dragon vs tiger|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|online betting|casino bonus|welcome bonus|free spins)\b/i;
+
+      const isBettingPlatform = 
+        BETTING_DOMAIN_REGEX.test(hostname) || 
+        hostname.endsWith(".bet") || 
+        hostname.endsWith(".casino") || 
+        hostname.endsWith(".gambling") ||
+        BETTING_PATH_REGEX.test(window.location.pathname) ||
+        BETTING_TEXT_REGEX.test(pageText) ||
+        BETTING_TEXT_REGEX.test(pageTitle);
 
       // --- SEND THREAT EVENTS ---
       if (isBettingPlatform) {
-        sendContentEvent("CONTENT_THREAT", { type: "ILLEGAL_BETTING", detail: "Known betting platform domain" }, true, 0.98);
+        sendContentEvent("CONTENT_THREAT", { type: "ILLEGAL_BETTING", detail: "Illegal betting or gambling platform/app detected" }, true, 0.98);
       }
       if ((hasFakeInstallPrompt && hasSuspiciousTLD) || hasFakeVideoPlayer || (hasFakeInstallPrompt && hasObfuscatedUrl)) {
         sendContentEvent("CONTENT_THREAT", { type: "MALWARE_DISTRIBUTION", detail: "Fake install/download prompt on suspicious page" }, true, 0.95);
@@ -1067,20 +1077,23 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     document.querySelector("[data-transparent-overlay='true'], #test-invisible-overlay, a[href*='/api/test/redirect'], button[data-href*='/api/test/redirect'], [onclick*='atob(']")
   ));
 
-  const BETTING_BRANDS = [
-    "1xbet", "1xlite", "bet365", "bet24", "betway", "dafabet", "melbet",
-    "mostbet", "fairplay", "sky247", "lotus365", "parimatch", "cricbet",
-    "playinexch", "casinoclub", "win55"
-  ];
-  const BETTING_HOST_REGEX = /(^|\.)(1xbet|bet365|betway|dafabet|melbet|mostbet|parimatch|cricbet|fairplay|sky247|lotus365)\./i;
-  const isBettingHost = !isTrustedHost && (
-    BETTING_HOST_REGEX.test(currentHost) ||
+  const BETTING_DOMAIN_REGEX = /(^|[-.])(bet|bets|betting|casino|casinos|gambling|satta|matka|sportsbook|bookmaker|poker|slots|jackpot|roulette|aviator|rummy|winzo|daman|91club|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm)([-.]|$)/i;
+  const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
+  const BETTING_TEXT_REGEX = /\b(sports betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction game|dragon vs tiger|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|online betting|casino bonus|welcome bonus|free spins)\b/i;
+
+  const renderedText = !isTrustedHost ? (document.body?.innerText || "").toLowerCase() : "";
+  const renderedTitle = !isTrustedHost ? (document.title || "").toLowerCase() : "";
+
+  const isBettingDomain = !isTrustedHost && (
+    BETTING_DOMAIN_REGEX.test(currentHost) ||
     currentHost.endsWith(".bet") ||
     currentHost.endsWith(".casino") ||
-    BETTING_BRANDS.some(b => currentHost === b || currentHost.startsWith(b + ".") || currentHost.includes("." + b + "."))
+    currentHost.endsWith(".gambling") ||
+    BETTING_PATH_REGEX.test(currentPath) ||
+    BETTING_TEXT_REGEX.test(renderedText) ||
+    BETTING_TEXT_REGEX.test(renderedTitle) ||
+    currentUrl.includes("/demo/betting")
   );
-  const isBettingPath = !isTrustedHost && /(^\/|\/)(casino|sportsbook|live-casino|satta-matka)(\/|$)/i.test(currentPath);
-  const isBettingDomain = isBettingHost || isBettingPath || currentUrl.includes("/demo/betting");
 
   // --- LOCAL COMPREHENSIVE THREAT SCANNING (runs on every render) ---
   const SUSPICIOUS_TLDS = [".qpon", ".xyz", ".top", ".buzz", ".click", ".loan", ".work", ".gq", ".ml", ".cf", ".tk", ".ga", ".cam", ".icu", ".monster", ".rest", ".fit", ".surf", ".bond", ".cyou", ".sbs", ".cfd", ".fun", ".quest"];

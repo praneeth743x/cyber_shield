@@ -688,16 +688,16 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
   const domain = extractDomain(currentUrl) || "";
   const isSearchEngine = domain.includes("google.") || domain.includes("bing.com") || domain.includes("duckduckgo.com") || domain.includes("yahoo.com");
 
-  const BETTING_BRANDS = [
-    "1xbet", "1xlite", "bet365", "bet24", "betway", "dafabet", "melbet", "mostbet",
-    "fairplay", "sky247", "lotus365", "parimatch", "cricbet", "playinexch", "casinoclub", "win55"
-  ];
-  const BETTING_HOST_REGEX = /(^|\.)(1xbet|bet365|betway|dafabet|melbet|mostbet|parimatch|cricbet|fairplay|sky247|lotus365)\./i;
+  const BETTING_DOMAIN_REGEX = /(^|[-.])(bet|bets|betting|casino|casinos|gambling|satta|matka|sportsbook|bookmaker|poker|slots|jackpot|roulette|aviator|rummy|winzo|daman|91club|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm)([-.]|$)/i;
+  const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
+
   const isBettingSite = !isSearchEngine && (
-    BETTING_HOST_REGEX.test(domain) ||
+    BETTING_DOMAIN_REGEX.test(domain) ||
     domain.endsWith(".bet") ||
     domain.endsWith(".casino") ||
-    BETTING_BRANDS.some(b => domain === b || domain.endsWith("." + b) || domain.includes("." + b + ".")) ||
+    domain.endsWith(".gambling") ||
+    BETTING_PATH_REGEX.test(currentUrl) ||
+    ((event.type as string) === "CONTENT_THREAT" && event.context?.type === "ILLEGAL_BETTING") ||
     ((event.type as string) === "DEMO_TRIGGER" && event.context?.type === "ILLEGAL_BETTING") ||
     currentUrl.includes("/demo/betting")
   );

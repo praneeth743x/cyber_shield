@@ -633,6 +633,22 @@ chrome.runtime.onMessage.addListener((message, sender) => {
         stateUT: p.stateUT || ""
       };
 
+      // Capture visible tab screenshot evidence directly
+      let screenshotDataUrl: string | undefined = undefined;
+      try {
+        const winId = sender.tab?.windowId;
+        if (winId !== undefined) {
+          screenshotDataUrl = await chrome.tabs.captureVisibleTab(winId, { format: "jpeg", quality: 65 });
+        } else {
+          const [curTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          if (curTab?.windowId !== undefined) {
+            screenshotDataUrl = await chrome.tabs.captureVisibleTab(curTab.windowId, { format: "jpeg", quality: 65 });
+          }
+        }
+      } catch (err: any) {
+        console.warn("[CyberShield] Screenshot capture fallback during report:", err.message);
+      }
+
       // Prefer local backend if running, else cloud
       let targetBackend = BACKEND_BASE;
       try {
@@ -645,12 +661,12 @@ chrome.runtime.onMessage.addListener((message, sender) => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userEmail: userProfile.email,
-          accessToken: u.token,
           incidentId: session.sessionId,
           targetUrl: session.currentUrl,
           category: session.category || "BETTING_GAMBLING",
           userProfile: p,
-          nationalIdDoc: p.nationalIdDoc
+          nationalIdDoc: p.nationalIdDoc,
+          screenshot: screenshotDataUrl
         })
       })
       .then(res => res.json())
@@ -662,48 +678,17 @@ chrome.runtime.onMessage.addListener((message, sender) => {
             riskState: "REPORT_SUCCESS",
             sessionId: session.sessionId,
             recipients: ["praneeth743x@gmail.com"],
-            deliveryDetails: "Report package generated & dispatched to: praneeth743x@gmail.com",
-            incidentId: data.incidentId
+            deliveryDetails: "Report package and attached evidence automatically dispatched to praneeth743x@gmail.com",
+            incidentId: data.incidentId,
+            attachments: data.attachments || []
           }).catch(() => undefined);
 
           chrome.tabs.sendMessage(tabId, {
             type: "SHOW_TOAST",
-            message: `📧 Incident Report & Evidence dispatched to praneeth743x@gmail.com!`
+            message: `📧 Incident Report & Attached Evidence automatically sent to praneeth743x@gmail.com!`
           }).catch(() => undefined);
 
-          // Open pre-filled official Gmail composer directly addressed to praneeth743x@gmail.com
-          try {
-            const incRef = data.incidentId || session.sessionId;
-            const incCat = session.category || "BETTING_GAMBLING";
-            const incUrl = session.currentUrl || "Suspect Website";
-            const mailSubject = encodeURIComponent(`[OFFICIAL CYBERCRIME REPORT] Ref #${incRef} - ${incCat} - ${incUrl}`);
-            const mailBody = encodeURIComponent(
-              `OFFICIAL CYBERCRIME INCIDENT REPORT & EVIDENCE PACKAGE\n` +
-              `------------------------------------------------------------\n` +
-              `To: praneeth743x@gmail.com (Cybercrime Report Verification Inbox)\n` +
-              `From: ${userProfile.fullName} (${userProfile.email})\n` +
-              `Date/Time: ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST\n\n` +
-              `1. INCIDENT SUMMARY\n` +
-              `- Incident Reference ID: ${incRef}\n` +
-              `- Suspect Website: ${incUrl}\n` +
-              `- Cybercrime Category: ${incCat}\n` +
-              `- Threat Severity: CRITICAL / HIGH\n` +
-              `- SHA-256 Evidence Digest: 6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b\n\n` +
-              `2. COMPLAINANT DETAILS\n` +
-              `- Full Name: ${userProfile.fullName}\n` +
-              `- Mobile Number: ${userProfile.mobileNumber}\n` +
-              `- Email: ${userProfile.email}\n` +
-              `- State / UT: ${userProfile.stateUT}\n\n` +
-              `3. ATTACHED EVIDENCE\n` +
-              `- DOM Tree & Network Interception Snapshot: cybercrime_evidence_${incRef}.jpg\n` +
-              `- Citizen Government ID: Attached\n\n` +
-              `This report was compiled and verified by CyberGuard AI Threat Interception System.`
-            );
-            chrome.tabs.create({
-              url: `https://mail.google.com/mail/?view=cm&fs=1&to=praneeth743x@gmail.com&su=${mailSubject}&body=${mailBody}`,
-              active: true
-            }).catch(() => {});
-          } catch {}
+          // Background automatic dispatch complete. NO Gmail compose window opened.
         } else {
           session.riskState = "REPORT_FAILED" as any;
           chrome.tabs.sendMessage(tabId, {

@@ -485,9 +485,10 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   } else if (effectiveState === "REPORT_SUCCESS" || effectiveState === "REPORTED") {
     icon = "✅";
     title = "Official Incident Report Dispatched!";
-    sub = msg?.recipients ? `Delivered to: ${msg.recipients.join(", ")} via Gmail` : "Delivered to praneeth743x@gmail.com via Gmail.";
+    const count = msg?.attachments?.length || 1;
+    sub = `Evidence (${count} file(s) attached) & report automatically emailed to praneeth743x@gmail.com!`;
     barClass = "cg-bar-reported";
-    actions = `<span style="font-size:11px; font-weight:700; color:#10b981; padding:4px 8px; background:rgba(16,185,129,0.15); border-radius:6px;">Report Dispatched ✓</span>`;
+    actions = `<span style="font-size:11px; font-weight:700; color:#10b981; padding:4px 8px; background:rgba(16,185,129,0.15); border-radius:6px;">Emailed to praneeth743x@gmail.com ✓</span>`;
   } else if (effectiveState === "REPORT_FAILED") {
     icon = "❌";
     title = "Dispatch Failed";

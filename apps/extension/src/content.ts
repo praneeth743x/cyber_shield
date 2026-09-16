@@ -1223,22 +1223,29 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     sub = msg?.error || "Failed to connect to Gmail dispatch API.";
     barClass = "cg-bar-warning";
     actions = `<button id="cg-btn-retry-ncrp" class="cg-btn cg-btn-danger">Retry Send 🔄</button>`;
-  } else if (hasPageRedirectTraps && (effectiveState === "WARNING" || effectiveState === "SAFE" || effectiveState === "UNKNOWN")) {
-    icon = "🚨";
-    title = "Click Traps & Redirection Traps Detected";
-    sub = "⚠️ CAUTION: Do NOT click buttons on this website! Pre-click safety active.";
-    barClass = "cg-bar-warning";
-    actions = `
-      <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
-    `;
   } else if (effectiveState === "REPORT_RECOMMENDED" || effectiveState === "REPORTABLE_INCIDENT" || effectiveState === "WARNING" || effectiveState === "CONFIRMED_THREAT") {
     icon = "🚨";
-    title = `Threat Detected: ${categoryLabel}`;
-    sub = reasonText || "Strong evidence of a security threat.";
     barClass = "cg-bar-warning";
-    actions = `
-      <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
-    `;
+    
+    const isCategorizedThreat = categoryLabel !== "UNAUTHORIZED REDIRECT TRAPS" && categoryLabel !== "PRE-CLICK REDIRECT TRAPS";
+    
+    if (isCategorizedThreat) {
+      title = `Threat Detected: ${categoryLabel}`;
+      sub = reasonText || "Strong evidence of a security threat.";
+      if (hasPageRedirectTraps) {
+        sub = sub + " ⚠️ CAUTION: Do NOT click buttons on this page!";
+      }
+      actions = `
+        <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
+        <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Incident</button>
+      `;
+    } else {
+      title = "Click Traps & Redirection Traps Detected";
+      sub = "⚠️ CAUTION: Do NOT click buttons on this website! Pre-click safety active.";
+      actions = `
+        <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
+      `;
+    }
   } else if (effectiveState === "SAFE" || effectiveState === "UNKNOWN") {
     icon = "🛡️";
     title = "CyberGuard Protected";

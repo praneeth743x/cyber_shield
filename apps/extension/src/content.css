@@ -11,12 +11,12 @@
 }
 
 #cyberguard-safety-bar-root {
-  position: fixed;
-  top: 24px;
-  right: 24px;
-  z-index: 2147483647;
+  position: fixed !important;
+  top: 24px !important;
+  right: 24px !important;
+  z-index: 2147483647 !important;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  pointer-events: auto;
+  pointer-events: auto !important;
   user-select: none;
   width: 420px;
   height: 90px;
@@ -106,11 +106,13 @@
   border-radius: 10px; 
   font-size: 13px; 
   font-weight: 600; 
-  cursor: pointer; 
+  cursor: pointer !important; 
   border: none; 
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); 
   text-decoration: none;
   box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  pointer-events: auto !important;
+  user-select: none;
 }
 
 .cg-btn-primary { 

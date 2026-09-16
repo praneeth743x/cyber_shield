@@ -152,11 +152,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // Pre-Interaction / Click-Interception Sensing
 let lastMouseOver = 0;
 document.addEventListener("mouseover", (e) => {
+  const target = e.target as HTMLElement;
+  if (!target || target.closest("#cyberguard-safety-bar-root, #cyberg-modal, #cyberg-toast")) return;
+
   const now = Date.now();
   if (now - lastMouseOver < 200) return; // Throttle to max 5/sec
   lastMouseOver = now;
 
-  const target = e.target as HTMLElement;
   // Look for invisible/transparent overlays covering the screen
   if (target && target.tagName === 'DIV') {
     const style = window.getComputedStyle(target);
@@ -177,6 +179,8 @@ document.addEventListener("mouseover", (e) => {
 // User Intent & Click Tracking
 document.addEventListener("mousedown", (e) => {
   const target = e.target as HTMLElement;
+  if (!target || target.closest("#cyberguard-safety-bar-root, #cyberg-modal, #cyberg-toast")) return;
+
   const closestLink = target.closest("a, button");
   
   if (closestLink) {
@@ -199,6 +203,8 @@ document.addEventListener("mousedown", (e) => {
 
 document.addEventListener("click", (e) => {
   const target = e.target as HTMLElement;
+  if (!target || target.closest("#cyberguard-safety-bar-root, #cyberg-modal, #cyberg-toast")) return;
+
   const closestLink = target.closest("a, button");
   sendContentEvent("CLICK", {
     targetUrl: closestLink ? (closestLink as HTMLAnchorElement).href : "",
@@ -537,6 +543,13 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     barClass = "cg-bar-scanning";
   }
 
+  // Avoid re-rendering identical HTML to prevent destroying active DOM nodes during user clicks
+  const renderSignature = `${effectiveState}_${title}_${sub}`;
+  if (container.getAttribute("data-last-sig") === renderSignature && container.querySelector(".cg-bar")) {
+    return;
+  }
+  container.setAttribute("data-last-sig", renderSignature);
+
   container.innerHTML = `
     <div class="cg-bar ${barClass}">
       <div class="cg-icon-wrapper">${icon}</div>
@@ -548,62 +561,73 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     </div>
   `;
 
-  // Robust Incident Reporting Dispatcher
-  function dispatchReportAction(buttonEl?: HTMLButtonElement | null) {
-    console.log("[CyberShield] dispatchReportAction executing!");
-    if (buttonEl) {
-      buttonEl.disabled = true;
-      buttonEl.innerText = "Dispatching... ⏳";
-      buttonEl.style.opacity = "0.75";
-    }
-    isTabMonitoringActive = true;
-    activateTabUI();
-    renderSafetyBarInternal("REPORT_DRAFTING");
-    
-    try {
-      chrome.runtime.sendMessage({ type: "INITIATE_NCRP_REPORT" }, (_res) => {
-        if (chrome.runtime.lastError) {
-          const msg = chrome.runtime.lastError.message || "";
-          console.warn("[CyberShield] Runtime notice:", msg);
-          if (msg.includes("invalidated") || msg.includes("context")) {
-            alert("⚠️ CyberShield Extension was recently updated in Chrome.\n\nReloading tab now to reconnect...");
-            window.location.reload();
-          }
-        }
-      });
-    } catch (err: any) {
-      if (String(err).includes("invalidated") || String(err).includes("context")) {
-        alert("⚠️ CyberShield Extension was recently updated in Chrome.\n\nReloading tab now to reconnect...");
-        window.location.reload();
-      } else {
-        alert("⚠️ Notice: Please refresh this tab (press F5) once to connect CyberShield.");
-      }
-    }
-  }
-
   // Attach direct button listeners on every render
   const reportBtn = container.querySelector("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") as HTMLButtonElement | null;
   const detailsBtn = container.querySelector("#cg-btn-details") as HTMLButtonElement | null;
 
   if (reportBtn) {
-    reportBtn.onclick = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      dispatchReportAction(reportBtn);
-    };
+    reportBtn.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); dispatchReportAction(reportBtn); };
+    reportBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); dispatchReportAction(reportBtn); };
   }
 
   if (detailsBtn) {
-    detailsBtn.onclick = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ILLEGAL BETTING / GAMBLING\nStatus: WARNING - Prohibited under Public Gambling Act & IT Rules.\nAction: Instant Email Evidence Dispatch to praneeth743x@gmail.com via Gmail.`);
-    };
+    detailsBtn.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); showDetailsModal(); };
+    detailsBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); showDetailsModal(); };
   }
 }
 
-// Global capturing click listener as primary guarantee
-document.addEventListener("click", (e) => {
+// Module-scoped dispatch state
+let isDispatchingReport = false;
+
+function dispatchReportAction(buttonEl?: HTMLButtonElement | null) {
+  if (isDispatchingReport) return;
+  isDispatchingReport = true;
+  console.log("[CyberShield] dispatchReportAction executing immediately on user action!");
+
+  if (buttonEl) {
+    buttonEl.disabled = true;
+    buttonEl.innerText = "Dispatching... ⏳";
+    buttonEl.style.opacity = "0.75";
+    buttonEl.style.cursor = "wait";
+  }
+
+  isTabMonitoringActive = true;
+  activateTabUI();
+
+  // Instant visual feedback
+  showToast("⏳ Packaging incident evidence & connecting to Gmail dispatch...");
+  renderSafetyBarInternal("REPORT_DRAFTING");
+
+  try {
+    chrome.runtime.sendMessage({ type: "INITIATE_NCRP_REPORT" }, (_res) => {
+      if (chrome.runtime.lastError) {
+        const msg = chrome.runtime.lastError.message || "";
+        console.warn("[CyberShield] Runtime notice:", msg);
+        if (msg.includes("invalidated") || msg.includes("context")) {
+          showToast("⚠️ Extension updated. Reloading tab...");
+          window.location.reload();
+        }
+      }
+    });
+  } catch (err: any) {
+    if (String(err).includes("invalidated") || String(err).includes("context")) {
+      showToast("⚠️ Extension updated. Reloading tab...");
+      window.location.reload();
+    } else {
+      showToast("⚠️ Notice: Please refresh this tab (press F5) once to connect CyberShield.");
+    }
+  }
+}
+
+function showDetailsModal() {
+  showToast("🛡️ CyberGuard: ILLEGAL BETTING / GAMBLING detected under Public Gambling Act & IT Rules.");
+  try {
+    alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ILLEGAL BETTING / GAMBLING\nStatus: WARNING - Prohibited under Public Gambling Act & IT Rules.\nAction: Instant Email Evidence Dispatch to praneeth743x@gmail.com via Gmail.`);
+  } catch {}
+}
+
+// Unified action handler for instant single-click dispatch
+function handleActionClick(e: Event) {
   const target = e.target as HTMLElement;
   if (!target) return;
   const reportBtn = target.closest("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") as HTMLButtonElement | null;
@@ -611,29 +635,7 @@ document.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
-    const btnToUse = reportBtn;
-    btnToUse.disabled = true;
-    btnToUse.innerText = "Dispatching... ⏳";
-    btnToUse.style.opacity = "0.75";
-    isTabMonitoringActive = true;
-    activateTabUI();
-    renderSafetyBarInternal("REPORT_DRAFTING");
-    try {
-      chrome.runtime.sendMessage({ type: "INITIATE_NCRP_REPORT" }, (_res) => {
-        if (chrome.runtime.lastError) {
-          const msg = chrome.runtime.lastError.message || "";
-          if (msg.includes("invalidated") || msg.includes("context")) {
-            alert("⚠️ CyberShield Extension was recently updated in Chrome.\n\nReloading tab now to reconnect...");
-            window.location.reload();
-          }
-        }
-      });
-    } catch (err: any) {
-      if (String(err).includes("invalidated") || String(err).includes("context")) {
-        alert("⚠️ CyberShield Extension was recently updated in Chrome.\n\nReloading tab now to reconnect...");
-        window.location.reload();
-      }
-    }
+    dispatchReportAction(reportBtn);
     return;
   }
   const detailsBtn = target.closest("#cg-btn-details") as HTMLButtonElement | null;
@@ -641,8 +643,30 @@ document.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
-    alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ILLEGAL BETTING / GAMBLING\nStatus: WARNING - Prohibited under Public Gambling Act & IT Rules.\nAction: Instant Email Evidence Dispatch to praneeth743x@gmail.com via Gmail.`);
+    showDetailsModal();
     return;
+  }
+}
+
+// Bind in capturing phase on pointerdown, mousedown, and click for guaranteed zero-delay response
+document.addEventListener("pointerdown", (e) => {
+  const t = e.target as HTMLElement;
+  if (t?.closest("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp, #cg-btn-details")) {
+    handleActionClick(e);
+  }
+}, true);
+
+document.addEventListener("mousedown", (e) => {
+  const t = e.target as HTMLElement;
+  if (t?.closest("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp, #cg-btn-details")) {
+    handleActionClick(e);
+  }
+}, true);
+
+document.addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  if (t?.closest("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp, #cg-btn-details")) {
+    handleActionClick(e);
   }
 }, true);
 }

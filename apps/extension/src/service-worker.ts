@@ -338,6 +338,10 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
 }
 
 function calculateSessionRisk(session: SecuritySession) {
+  const reportingStates = ["REPORT_SENDING", "REPORT_DRAFTING", "REPORT_SUCCESS", "REPORTED", "REPORT_FAILED", "REPORT_SUBMITTING"];
+  if (reportingStates.includes(session.riskState as string)) {
+    return;
+  }
   const signals = session.threatSignals;
   if (signals.length === 0) return;
 

@@ -1,3 +1,5 @@
+import type { SecuritySession, SecurityEvent, Signal } from "../../../packages/shared/src/index";
+
 const BACKEND_BASE = "https://cyber-shield-web-seven.vercel.app";
 const API_ENDPOINT = `${BACKEND_BASE}/api/incidents`;
 
@@ -40,9 +42,9 @@ async function ensureContentScriptReady(tabId: number, url?: string): Promise<bo
 
   try {
     const res = await chrome.tabs.sendMessage(tabId, { type: "PING" });
-    if (res && res.pong) return true;
+    if (res && res.pong && res.version === 2) return true;
   } catch {
-    // Content script not present; dynamically inject into pre-existing active tab
+    // Content script not present or outdated; dynamically inject into pre-existing active tab
   }
 
   try {
@@ -207,6 +209,8 @@ function createSession(tabId: number, url: string = ""): SecuritySession {
     threatSignals: [],
     riskState: "UNKNOWN",
     riskScore: 0,
+    category: "UNKNOWN",
+    categoryConfidence: 0,
     classification: "UNKNOWN",
     createdAt: Date.now(),
     lastUpdatedAt: Date.now()
@@ -328,7 +332,7 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
     "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "bet24", "betway",
     "dafabet", "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet"
   ];
-  if (!isSearchEngine && (bettingKeywords.some(kw => currentUrl.includes(kw)) || event.type === "DEMO_TRIGGER" || event.context?.type === "ILLEGAL_BETTING")) {
+  if (!isSearchEngine && (bettingKeywords.some(kw => currentUrl.includes(kw)) || (event.type as string) === "DEMO_TRIGGER" || event.context?.type === "ILLEGAL_BETTING")) {
     addSignal(session, "ILLEGAL_BETTING", 0.98, "Illegal betting/gambling platform detected", event);
   }
 }
@@ -675,8 +679,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Prefer local backend if running, else cloud
       let targetBackend = BACKEND_BASE;
       try {
-        const ping = await fetch("http://localhost:3000/api/user/extension-session?extId=ping", { method: "GET" });
-        if (ping.ok) targetBackend = "http://localhost:3000";
+        const ctrl = new AbortController();
+        const timeoutId = setTimeout(() => ctrl.abort(), 600);
+        const ping = await fetch("http://127.0.0.1:3000/api/user/extension-session?extId=ping", {
+          signal: ctrl.signal
+        }).catch(() => null);
+        clearTimeout(timeoutId);
+        if (ping && ping.ok) {
+          targetBackend = "http://127.0.0.1:3000";
+        }
       } catch {}
 
       fetch(`${targetBackend}/api/user/send-gmail-report`, {
@@ -685,7 +696,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         body: JSON.stringify({
           userEmail: userProfile.email,
           incidentId: session.sessionId,
-          targetUrl: session.currentUrl,
+          targetUrl: session.currentUrl || sender.tab?.url || "https://suspicious-site.com",
           category: session.category || "BETTING_GAMBLING",
           userProfile: p,
           nationalIdDoc: p.nationalIdDoc,
@@ -847,20 +858,25 @@ function pollForAIResult(session: SecuritySession, incidentId: string, tabId: nu
            // Otherwise, retain the existing HIGH_RISK or SUSPICIOUS state.
         }
         
-        if (session.riskState !== "REPORTED") {
-            session.riskState = finalRisk;
-        }
-        
-        if (tabId === activeMonitoredTabId) {
-          chrome.tabs.sendMessage(tabId, {
-            type: "STATE_UPDATE",
-            riskState: session.riskState,
-            result: {
-              category: data.category,
-              signals: [{ description: data.severity === "LOW" || data.severity === "MEDIUM" ? "AI Deep Analysis found no additional visual threats." : "AI Deep Analysis confirmed threat." }]
-            },
-            referenceId: incidentId
-          }).catch(() => undefined);
+        const currentRisk = session.riskState as string;
+        if (
+          currentRisk !== "REPORTED" &&
+          currentRisk !== "REPORT_SENDING" &&
+          currentRisk !== "REPORT_SUCCESS" &&
+          currentRisk !== "REPORT_DRAFTING"
+        ) {
+          session.riskState = finalRisk;
+          if (tabId === activeMonitoredTabId) {
+            chrome.tabs.sendMessage(tabId, {
+              type: "STATE_UPDATE",
+              riskState: session.riskState,
+              result: {
+                category: data.category,
+                signals: [{ description: data.severity === "LOW" || data.severity === "MEDIUM" ? "AI Deep Analysis found no additional visual threats." : "AI Deep Analysis confirmed threat." }]
+              },
+              referenceId: incidentId
+            }).catch(() => undefined);
+          }
         }
         
         logTrace(session, "AI_POLL_DONE", { incidentId, finalRisk });
@@ -926,7 +942,8 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
   logTrace(session, "API_START");
   
   // Set UI state immediately to SCANNING for live user feedback (unless in an active threat/reporting flow)
-  if (session.riskState !== "WARNING" && session.riskState !== "CONFIRMED_THREAT" && session.riskState !== "REPORTED" && session.riskState !== "REPORT_OTP_REQUIRED") {
+  const curScanRisk = session.riskState as string;
+  if (curScanRisk !== "WARNING" && curScanRisk !== "CONFIRMED_THREAT" && curScanRisk !== "REPORTED" && curScanRisk !== "REPORT_OTP_REQUIRED") {
       session.riskState = "SCANNING";
       if (tab && tab.id) {
           chrome.tabs.sendMessage(tab.id, { type: "STATE_UPDATE", riskState: session.riskState, sessionId: session.sessionId }).catch(() => undefined);
@@ -959,11 +976,11 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
               chrome.storage.local.set({ threatsCount: ((stats && stats.threatsCount) || 0) + 1 });
             });
          } else if (data.result.preliminaryRisk === "MEDIUM") {
-            if (session.riskState !== "HIGH_RISK" && session.riskState !== "WARNING") {
+            if ((session.riskState as string) !== "HIGH_RISK" && (session.riskState as string) !== "WARNING") {
                 session.riskState = "SUSPICIOUS";
             }
          } else {
-            if (session.riskState === "SCANNING" || session.riskState === "UNKNOWN") {
+            if (session.riskState === "SCANNING" || (session.riskState as string) === "UNKNOWN") {
                 if (session.category && session.category !== "UNKNOWN") {
                     session.riskState = "CATEGORY_DETECTED" as any;
                 } else {

@@ -6,13 +6,20 @@ if (
   curHost.includes("accounts.google.com")
 ) {
   console.log("[CG-TRACE][PASSIVE_MODE] Content script inactive on:", curHost);
-} else if ((window as any).__CYBERSHIELD_LOADED__) {
-  console.log("[CyberShield] Content script already active in tab; requesting state.");
-  try {
-    chrome.runtime.sendMessage({ type: "REQUEST_STATE" });
-  } catch {}
+  const leftoverRoot = document.getElementById("cyberguard-safety-bar-root");
+  if (leftoverRoot) leftoverRoot.remove();
+  const leftoverModal = document.getElementById("cyberg-modal");
+  if (leftoverModal) leftoverModal.remove();
 } else {
-  (window as any).__CYBERSHIELD_LOADED__ = true;
+  // Clean up any stale elements from previous versions
+  const prevRoot = document.getElementById("cyberguard-safety-bar-root");
+  if (prevRoot) prevRoot.remove();
+  const prevModal = document.getElementById("cyberg-modal");
+  if (prevModal) prevModal.remove();
+  const prevToast = document.getElementById("cyberg-toast");
+  if (prevToast) prevToast.remove();
+
+  (window as any).__CYBERSHIELD_LOADED__ = Date.now();
   let currentDocumentId = "doc_" + Math.random().toString(36).substring(2, 10);
   let isMinimized = false;
   let isTabMonitoringActive = false;
@@ -32,7 +39,7 @@ if (
   }
 
   function isTabCurrentlyActive(): boolean {
-    return isTabMonitoringActive && document.visibilityState === "visible" && !document.hidden;
+    return document.visibilityState === "visible" && !document.hidden;
   }
 
   function deactivateTabUI() {
@@ -63,14 +70,6 @@ if (
   chrome.runtime.sendMessage({ type: "REQUEST_STATE" });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible" || document.hidden) {
-      isTabMonitoringActive = false;
-      clearPendingTimeouts();
-      deactivateTabUI();
-    }
-  });
-
-  window.addEventListener("blur", () => {
     if (document.visibilityState !== "visible" || document.hidden) {
       isTabMonitoringActive = false;
       clearPendingTimeouts();
@@ -182,7 +181,7 @@ document.addEventListener("mousedown", (e) => {
   
   if (closestLink) {
     const href = (closestLink as HTMLAnchorElement).href || "";
-    const visibleText = closestLink.innerText?.trim().substring(0, 100) || "";
+    const visibleText = (closestLink as HTMLElement).innerText?.trim().substring(0, 100) || "";
     sendContentEvent("USER_INTENT", {
       intent: "clicked_visible_link",
       targetUrl: href,
@@ -241,7 +240,7 @@ let debugMode = false; // Disabled by default so it doesn't show on every page l
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "PING") {
-    sendResponse({ pong: true, active: isTabCurrentlyActive() });
+    sendResponse({ pong: true, version: 2, active: isTabCurrentlyActive() });
     return true;
   } else if (message.type === "START_MONITORING") {
     if (document.visibilityState !== "visible" || document.hidden) {
@@ -275,15 +274,20 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     sendResponse({ success: true });
     return true;
   } else if (message.type === "STATE_UPDATE") {
-     if (!isTabCurrentlyActive()) {
-       deactivateTabUI();
+     if (document.visibilityState !== "visible" || document.hidden) {
        return;
      }
+     isTabMonitoringActive = true;
+     activateTabUI();
      if (message.sessionId) latestSessionId = message.sessionId;
      if (message.error) {
-       alert(`⚠️ CyberGuard Portal Verification Error:\n\n${message.error}`);
+       alert(`⚠️ Incident Report Notice:\n\n${message.error}`);
      }
-     renderSafetyBar(message.riskState, message.result, message.referenceId, message);
+     renderSafetyBarInternal(message.riskState, message.result, message.referenceId, message);
+     sendResponse({ success: true });
+     return true;
+  } else if (message.type === "SHOW_TOAST") {
+     showToast(message.message);
      sendResponse({ success: true });
      return true;
   } else if (message.type === "RESULT") {
@@ -309,6 +313,25 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (debugMode && isTabMonitoringActive) renderSafetyBar(document.getElementById("cyberguard-safety-bar-root")?.getAttribute("data-state") || "SAFE");
   }
 });
+
+function showToast(messageText: string) {
+  let toast = document.getElementById("cyberg-toast");
+  if (!toast) {
+    toast = document.createElement("div");
+    toast.id = "cyberg-toast";
+    toast.style.cssText = "position:fixed; top:24px; left:50%; transform:translateX(-50%); background:#0f172a; color:#f8fafc; padding:14px 28px; border-radius:14px; border:2px solid #10b981; font-family:system-ui,-apple-system,sans-serif; font-size:14px; font-weight:700; box-shadow:0 20px 40px rgba(0,0,0,0.6); z-index:2147483647; transition:all 0.3s cubic-bezier(0.4, 0, 0.2, 1); opacity:0; pointer-events:none;";
+    document.body.appendChild(toast);
+  }
+  toast.textContent = messageText;
+  toast.style.opacity = "1";
+  toast.style.transform = "translateX(-50%) translateY(12px)";
+  setTimeout(() => {
+    if (toast) {
+      toast.style.opacity = "0";
+      toast.style.transform = "translateX(-50%) translateY(0)";
+    }
+  }, 6000);
+}
 
 let isDragging = false;
 let offsetX = 0;
@@ -398,7 +421,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
       initialX = e.clientX - xOffset;
       initialY = e.clientY - yOffset;
       isDragging = true;
-      container.style.cursor = 'grabbing';
+      if (container) container.style.cursor = 'grabbing';
     });
 
     window.addEventListener("mouseup", () => {
@@ -525,6 +548,39 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     </div>
   `;
 
+  // Robust Incident Reporting Dispatcher
+  function dispatchReportAction(buttonEl?: HTMLButtonElement | null) {
+    console.log("[CyberShield] dispatchReportAction executing!");
+    if (buttonEl) {
+      buttonEl.disabled = true;
+      buttonEl.innerText = "Dispatching... ⏳";
+      buttonEl.style.opacity = "0.75";
+    }
+    isTabMonitoringActive = true;
+    activateTabUI();
+    renderSafetyBarInternal("REPORT_DRAFTING");
+    
+    try {
+      chrome.runtime.sendMessage({ type: "INITIATE_NCRP_REPORT" }, (_res) => {
+        if (chrome.runtime.lastError) {
+          const msg = chrome.runtime.lastError.message || "";
+          console.warn("[CyberShield] Runtime notice:", msg);
+          if (msg.includes("invalidated") || msg.includes("context")) {
+            alert("⚠️ CyberShield Extension was recently updated in Chrome.\n\nReloading tab now to reconnect...");
+            window.location.reload();
+          }
+        }
+      });
+    } catch (err: any) {
+      if (String(err).includes("invalidated") || String(err).includes("context")) {
+        alert("⚠️ CyberShield Extension was recently updated in Chrome.\n\nReloading tab now to reconnect...");
+        window.location.reload();
+      } else {
+        alert("⚠️ Notice: Please refresh this tab (press F5) once to connect CyberShield.");
+      }
+    }
+  }
+
   // Attach direct button listeners on every render
   const reportBtn = container.querySelector("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") as HTMLButtonElement | null;
   const detailsBtn = container.querySelector("#cg-btn-details") as HTMLButtonElement | null;
@@ -533,23 +589,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     reportBtn.onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      console.log("[CyberShield] Report Incident button clicked!");
-      reportBtn.disabled = true;
-      reportBtn.innerText = "Dispatching... ⏳";
-      reportBtn.style.opacity = "0.75";
-      renderSafetyBarInternal("REPORT_DRAFTING");
-      try {
-        chrome.runtime.sendMessage({ type: "INITIATE_NCRP_REPORT" }, (res) => {
-          if (chrome.runtime.lastError) {
-            console.warn("[CyberShield] Runtime notice:", chrome.runtime.lastError.message);
-            if (chrome.runtime.lastError.message?.includes("invalidated")) {
-              alert("⚠️ CyberShield Extension was recently updated in Chrome.\n\nPlease refresh this tab (press F5) once so CyberShield can send the report.");
-            }
-          }
-        });
-      } catch (err: any) {
-        alert("⚠️ Please refresh this tab (press F5) once to connect CyberShield.");
-      }
+      dispatchReportAction(reportBtn);
     };
   }
 
@@ -561,5 +601,49 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     };
   }
 }
+
+// Global capturing click listener as primary guarantee
+document.addEventListener("click", (e) => {
+  const target = e.target as HTMLElement;
+  if (!target) return;
+  const reportBtn = target.closest("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") as HTMLButtonElement | null;
+  if (reportBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const btnToUse = reportBtn;
+    btnToUse.disabled = true;
+    btnToUse.innerText = "Dispatching... ⏳";
+    btnToUse.style.opacity = "0.75";
+    isTabMonitoringActive = true;
+    activateTabUI();
+    renderSafetyBarInternal("REPORT_DRAFTING");
+    try {
+      chrome.runtime.sendMessage({ type: "INITIATE_NCRP_REPORT" }, (_res) => {
+        if (chrome.runtime.lastError) {
+          const msg = chrome.runtime.lastError.message || "";
+          if (msg.includes("invalidated") || msg.includes("context")) {
+            alert("⚠️ CyberShield Extension was recently updated in Chrome.\n\nReloading tab now to reconnect...");
+            window.location.reload();
+          }
+        }
+      });
+    } catch (err: any) {
+      if (String(err).includes("invalidated") || String(err).includes("context")) {
+        alert("⚠️ CyberShield Extension was recently updated in Chrome.\n\nReloading tab now to reconnect...");
+        window.location.reload();
+      }
+    }
+    return;
+  }
+  const detailsBtn = target.closest("#cg-btn-details") as HTMLButtonElement | null;
+  if (detailsBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ILLEGAL BETTING / GAMBLING\nStatus: WARNING - Prohibited under Public Gambling Act & IT Rules.\nAction: Instant Email Evidence Dispatch to praneeth743x@gmail.com via Gmail.`);
+    return;
+  }
+}, true);
 }
 

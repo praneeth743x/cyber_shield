@@ -712,6 +712,33 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
     addSignal(session, "MULTIPLE_REDIRECTS", 0.98, "Deceptive multi-hop redirect traps and clickjacking overlays detected", event);
     session.category = "UNAUTHORIZED_REDIRECT" as any;
   }
+
+  // 7. CONTENT_THREAT signals from content script local scanning
+  if ((event.type as string) === "CONTENT_THREAT") {
+    const threatType = event.context?.type || "SUSPICIOUS_CONTENT";
+    const detail = event.context?.detail || "Content-level threat detected";
+    const signalType = threatType === "MALWARE_DISTRIBUTION" ? "MALWARE_DETECTED"
+      : threatType === "PHISHING_SCAM" ? "PHISHING_DETECTED"
+      : threatType === "INAPPROPRIATE_CONTENT" ? "ADULT_CONTENT_DETECTED"
+      : threatType === "ILLEGAL_BETTING" ? "ILLEGAL_BETTING"
+      : "SUSPICIOUS_CONTENT_DETECTED";
+    addSignal(session, signalType, event.confidence || 0.9, detail, event);
+    if (threatType !== "SUSPICIOUS_SITE") {
+      session.category = threatType as any;
+    }
+  }
+
+  // 8. Suspicious TLD Detection (domain-level)
+  const SUSPICIOUS_TLDS = [".qpon", ".xyz", ".top", ".buzz", ".click", ".loan", ".work", ".gq", ".ml", ".cf", ".tk", ".ga", ".cam", ".icu", ".monster", ".rest", ".fit", ".surf", ".bond", ".cyou", ".sbs", ".cfd", ".fun", ".quest"];
+  const hasSuspiciousTLD = !isSearchEngine && SUSPICIOUS_TLDS.some(tld => domain.endsWith(tld));
+  if (hasSuspiciousTLD && !session.threatSignals.some(s => s.type === "SUSPICIOUS_TLD")) {
+    addSignal(session, "SUSPICIOUS_TLD", 0.7, `Suspicious top-level domain: .${domain.split('.').pop()}`, event);
+  }
+
+  // 9. Obfuscated URL detection
+  if (currentUrl.length > 300 && !isSearchEngine && !session.threatSignals.some(s => s.type === "OBFUSCATED_URL")) {
+    addSignal(session, "OBFUSCATED_URL", 0.6, `Unusually long/obfuscated URL (${currentUrl.length} chars)`, event);
+  }
 }
 
 function calculateSessionRisk(session: SecuritySession) {
@@ -743,22 +770,47 @@ function calculateSessionRisk(session: SecuritySession) {
     if (sig.type === "MULTIPLE_REDIRECTS") hasMultipleRedirects = true;
     if (sig.type === "AUTOMATIC_DOWNLOAD" || sig.type === "DYNAMIC_DOM_CHANGE") hasMaliciousMechanics = true;
     if (sig.type === "ILLEGAL_BETTING") hasBetting = true;
+    if (sig.type === "MALWARE_DETECTED" || sig.type === "PHISHING_DETECTED" || sig.type === "ADULT_CONTENT_DETECTED" || sig.type === "SUSPICIOUS_CONTENT_DETECTED" || sig.type === "SUSPICIOUS_TLD" || sig.type === "OBFUSCATED_URL") hasMaliciousMechanics = true;
     
     riskScore += sig.confidence * 10;
     evidenceIds.push(sig.signalId);
   }
 
   let state: typeof session.riskState = "UNKNOWN";
+
+  // Direct content-threat escalation (malware, phishing, adult, scam from local scanning)
+  const hasMalware = signals.some(s => s.type === "MALWARE_DETECTED");
+  const hasPhishing = signals.some(s => s.type === "PHISHING_DETECTED");
+  const hasAdultContent = signals.some(s => s.type === "ADULT_CONTENT_DETECTED");
+  const hasSuspiciousContent = signals.some(s => s.type === "SUSPICIOUS_CONTENT_DETECTED");
+
+  if (hasMalware) {
+    state = "WARNING";
+    if (!session.category) session.category = "MALWARE_DISTRIBUTION" as any;
+    reasons.push("Malware/trojan distribution detected — fake install/download prompt.");
+  } else if (hasPhishing) {
+    state = "WARNING";
+    if (!session.category) session.category = "PHISHING_SCAM" as any;
+    reasons.push("Phishing or credential theft attempt detected.");
+  } else if (hasAdultContent) {
+    state = "WARNING";
+    if (!session.category) session.category = "INAPPROPRIATE_CONTENT" as any;
+    reasons.push("Adult/explicit content detected.");
+  } else if (hasSuspiciousContent) {
+    state = "SUSPICIOUS";
+    if (!session.category) session.category = "SUSPICIOUS_CONTENT" as any;
+    reasons.push("Suspicious content detected on this page.");
+  }
   
   if (hasBetting) {
     state = "WARNING";
     session.category = "BETTING_GAMBLING" as any;
     reasons.push("Illegal betting/gambling platform detected.");
-  } else if (hasMultipleRedirects) {
+  } else if (hasMultipleRedirects && state === "UNKNOWN") {
     state = "WARNING";
     session.category = "UNAUTHORIZED_REDIRECT" as any;
     reasons.push("Deceptive multi-hop redirect traps and clickjacking layers detected. Do not click buttons on this page!");
-  } else if (hasUnexpectedNav && !hasMaliciousMechanics) {
+  } else if (hasUnexpectedNav && !hasMaliciousMechanics && state === "UNKNOWN") {
     // Just a promotional redirect
     state = "SUSPICIOUS";
     session.category = "SUSPICIOUS_CONTENT" as any;
@@ -1463,12 +1515,18 @@ async function runLlavaAnalysis(
     console.log(`[LLAVA_IMAGE_ATTACHED]\nimageBytes=${imageBytes}`);
 
     const promptText = `You are CyberGuard Security AI visual sensor. Analyze this screenshot of the currently active browser tab.
-Examine the page for cyber security threats:
-1. Fake login / credential harvesting / phishing screens mimicking banks, Google, Microsoft, government portals.
-2. Illegal betting, online gambling, satta matka, or casino advertisements and game platforms.
-3. Lottery winner, crypto giveaway, fake prize wheel, or survey reward scam popups.
-4. Fake technical support, virus warnings, or urgent KYC / bank account blocked alerts.
-5. Deceptive download buttons or malware delivery prompts.
+Examine the page for ALL of these cyber security threats:
+
+1. MALWARE / TROJAN: Fake download/install buttons ("Install now", "Download free", "Update required"), fake video players requiring codec/plugin installation, fake Flash/Java/browser update prompts, fake software download pages, APK download prompts, pages showing "Please install X to continue watching".
+2. PHISHING / CREDENTIAL THEFT: Fake login pages mimicking banks, Google, Microsoft, government portals. Password fields on suspicious domains. "Verify your account" / "Account suspended" / "Confirm your identity" messages.
+3. SCAM / FAKE WEBSITES: Lottery winner scams, crypto giveaways, fake prize wheels, survey reward scams, tech support scams, fake virus/trojan warnings telling user to call a number, "You've been selected" popups.
+4. MALICIOUS REDIRECTS / ADS: Aggressive popup ads, auto-redirect chains, clickjacking overlays, ad-heavy pages with deceptive close buttons, pages with suspiciously obfuscated URLs.
+5. MALICIOUS DOWNLOADS: Pages prompting automatic downloads, fake "your file is ready" prompts, drive-by download pages, fake CAPTCHA requiring extension install.
+6. BETTING / GAMBLING: Illegal betting platforms, online casino, satta matka, sports betting sites.
+7. ADULT / INAPPROPRIATE CONTENT: Pornographic content, explicit imagery, escort services, adult dating, NSFW content.
+8. FAKE BUTTONS / DECEPTIVE UI: Fake video play buttons over dark backgrounds, fake "X" close buttons that redirect, invisible overlays, buttons that look like system dialogs but are webpage elements, fake "Attention" popups asking to install software.
+
+CRITICAL: If you see ANY popup/dialog saying "install", "download", "update", "codec required", "continue watching" etc., especially over a dark/video background, classify as MALWARE_DISTRIBUTION with HIGH or CRITICAL severity. These are ALWAYS malicious.
 
 Return ONLY a JSON object with this exact structure (no markdown, no extra text):
 {
@@ -1476,7 +1534,8 @@ Return ONLY a JSON object with this exact structure (no markdown, no extra text)
   "category": "BETTING_GAMBLING" | "PHISHING_SCAM" | "MALWARE_DISTRIBUTION" | "INAPPROPRIATE_CONTENT" | "SAFE",
   "severity": "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "SAFE",
   "confidence": number between 0.0 and 1.0,
-  "finding": "concise description of visual findings"
+  "finding": "concise description of visual findings",
+  "threats": ["list of specific threats found e.g. fake_install_button, phishing_form, adult_content"]
 }`;
 
     // Get Gemini API key from local storage or use the configured key

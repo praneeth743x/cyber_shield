@@ -167,26 +167,14 @@ function captureAndSendContent(triggerScan = false) {
 
   chrome.storage.local.get(["userIdentity", "isOnboarded"], (data) => {
     if (!data.userIdentity || !data.userIdentity.email || !data.isOnboarded || !isTabCurrentlyActive()) {
-      return; // Do not scan until user completes Google Auth and tab is actively monitored
+      return;
     }
     const currentUrl = window.location.href.toLowerCase();
     const hostname = window.location.hostname.toLowerCase();
     const isSearchEngine = hostname.includes("google.") || hostname.includes("bing.com") || hostname.includes("duckduckgo.") || hostname.includes("yahoo.com");
 
-    const BETTING_BRANDS = [
-      "1xbet", "1xlite", "bet365", "bet24", "betway", "dafabet", "melbet",
-      "mostbet", "fairplay", "sky247", "lotus365", "parimatch", "cricbet",
-      "playinexch", "casinoclub", "win55"
-    ];
-    const BETTING_HOST_REGEX = /(^|\.)(1xbet|bet365|betway|dafabet|melbet|mostbet|parimatch|cricbet|fairplay|sky247|lotus365)\./i;
-    const isBettingPlatform = !isSearchEngine && (
-      BETTING_HOST_REGEX.test(hostname) ||
-      hostname.endsWith(".bet") ||
-      hostname.endsWith(".casino") ||
-      BETTING_BRANDS.some(b => hostname === b || hostname.endsWith("." + b) || hostname.includes("." + b + "."))
-    );
-
-    if (currentUrl.includes('/demo/betting') || isBettingPlatform) {
+    // --- DEMO TRIGGERS ---
+    if (currentUrl.includes('/demo/betting')) {
       sendContentEvent("DEMO_TRIGGER", { type: "ILLEGAL_BETTING" }, true, 1.0);
     } else if (currentUrl.includes('/demo/scam') || currentUrl.includes('/demo/phishing')) {
       sendContentEvent("DEMO_TRIGGER", { type: "PHISHING_SCAM" }, true, 1.0);
@@ -196,6 +184,76 @@ function captureAndSendContent(triggerScan = false) {
       sendContentEvent("DEMO_TRIGGER", { type: "MALWARE_DISTRIBUTION" }, true, 1.0);
     } else if (currentUrl.includes('/demo/pre-click-redirect') || currentUrl.includes('/demo/redirect') || currentUrl.includes('pre%20click%20redirect')) {
       sendContentEvent("DEMO_TRIGGER", { type: "UNAUTHORIZED_REDIRECT" }, true, 1.0);
+    }
+
+    // --- COMPREHENSIVE LOCAL THREAT SCANNING ---
+    if (!isSearchEngine) {
+      const pageText = (document.body?.innerText || "").toLowerCase();
+      const pageTitle = (document.title || "").toLowerCase();
+
+      // 1. SUSPICIOUS TLD DETECTION
+      const SUSPICIOUS_TLDS = [".qpon", ".xyz", ".top", ".buzz", ".click", ".loan", ".work", ".gq", ".ml", ".cf", ".tk", ".ga", ".cam", ".icu", ".monster", ".rest", ".fit", ".surf", ".bond", ".cyou", ".sbs", ".cfd", ".fun", ".quest"];
+      const hasSuspiciousTLD = SUSPICIOUS_TLDS.some(tld => hostname.endsWith(tld));
+
+      // 2. FAKE DOWNLOAD / INSTALL BUTTON DETECTION (Malware / Trojan)
+      let hasFakeInstallPrompt = false;
+      const installPatterns = /\b(install|download now|update now|download free|click here to download|run scan|install now|update required|install extension|install app|install plugin|download apk|install apk|free download)\b/i;
+      document.querySelectorAll("a, button, [role='button'], [onclick]").forEach(el => {
+        const txt = (el.textContent || "").trim();
+        if (installPatterns.test(txt) && txt.length < 80) {
+          hasFakeInstallPrompt = true;
+        }
+      });
+
+      // 3. FAKE VIDEO PLAYER / STREAMING SCAM DETECTION
+      const hasFakeVideoPlayer = Boolean(
+        (pageText.includes("continue watching") || pageText.includes("to continue playback") || pageText.includes("safe mode") || pageText.includes("codec required") || pageText.includes("player update")) &&
+        (hasFakeInstallPrompt || document.querySelectorAll("video, [class*='player']").length > 0)
+      );
+
+      // 4. PHISHING / CREDENTIAL THEFT DETECTION
+      const phishingPatterns = /\b(verify your account|your account has been suspended|confirm your identity|update your payment|unusual login attempt|security alert|account locked|reset your password now|confirm billing|verify email address|re-enter your password|your session has expired|unauthorized access detected)\b/i;
+      const hasPhishingContent = phishingPatterns.test(pageText) || phishingPatterns.test(pageTitle);
+      const hasPasswordFields = document.querySelectorAll("input[type='password']").length > 0;
+      const isPhishing = hasPhishingContent && (hasPasswordFields || hasSuspiciousTLD);
+
+      // 5. OBFUSCATED URL DETECTION
+      const urlLen = window.location.href.length;
+      const hasObfuscatedUrl = urlLen > 300 || /[a-zA-Z0-9]{40,}/.test(window.location.search) || /[a-zA-Z0-9]{40,}/.test(window.location.pathname);
+
+      // 6. SCAM SITE DETECTION (lottery, crypto, prize, tech support)
+      const scamPatterns = /\b(you have won|congratulations.*winner|claim your prize|bitcoin giveaway|double your (crypto|bitcoin|money)|limited time offer|exclusive reward|free gift card|you've been selected|lucky visitor|spin the wheel|claim bonus|free iphone|free samsung)\b/i;
+      const techScamPatterns = /\b(your (computer|device|pc|system) (is|has been) (infected|hacked|compromised|at risk)|trojan detected|virus found|malware detected|call .{0,5}(microsoft|apple|tech) support|windows defender alert|immediate action required|firewall alert|spyware alert|your data is at risk)\b/i;
+      const hasScamContent = scamPatterns.test(pageText) || scamPatterns.test(pageTitle);
+      const hasTechScam = techScamPatterns.test(pageText) || techScamPatterns.test(pageTitle);
+
+      // 7. ADULT CONTENT DETECTION
+      const adultPatterns = /\b(porn|xxx|hentai|onlyfans|chaturbate|xvideos|pornhub|xnxx|brazzers|xhamster|redtube|youporn|cam\s?girl|live\s?sex|escort service|adult dating|nsfw content)\b/i;
+      const hasAdultContent = adultPatterns.test(pageText) || adultPatterns.test(pageTitle) || adultPatterns.test(hostname);
+
+      // 8. BETTING PLATFORM DETECTION
+      const BETTING_HOST_REGEX = /(^|\.)(1xbet|bet365|betway|dafabet|melbet|mostbet|parimatch|cricbet|fairplay|sky247|lotus365)\./i;
+      const isBettingPlatform = BETTING_HOST_REGEX.test(hostname) || hostname.endsWith(".bet") || hostname.endsWith(".casino");
+
+      // --- SEND THREAT EVENTS ---
+      if (isBettingPlatform) {
+        sendContentEvent("CONTENT_THREAT", { type: "ILLEGAL_BETTING", detail: "Known betting platform domain" }, true, 0.98);
+      }
+      if ((hasFakeInstallPrompt && hasSuspiciousTLD) || hasFakeVideoPlayer || (hasFakeInstallPrompt && hasObfuscatedUrl)) {
+        sendContentEvent("CONTENT_THREAT", { type: "MALWARE_DISTRIBUTION", detail: "Fake install/download prompt on suspicious page" }, true, 0.95);
+      }
+      if (isPhishing) {
+        sendContentEvent("CONTENT_THREAT", { type: "PHISHING_SCAM", detail: "Credential harvesting or phishing content" }, true, 0.93);
+      }
+      if (hasScamContent || hasTechScam) {
+        sendContentEvent("CONTENT_THREAT", { type: "PHISHING_SCAM", detail: hasTechScam ? "Fake tech support / virus scam" : "Prize/lottery/crypto scam" }, true, 0.92);
+      }
+      if (hasAdultContent) {
+        sendContentEvent("CONTENT_THREAT", { type: "INAPPROPRIATE_CONTENT", detail: "Adult/explicit content detected" }, true, 0.95);
+      }
+      if (hasSuspiciousTLD && hasObfuscatedUrl && !hasFakeInstallPrompt && !isPhishing && !hasScamContent) {
+        sendContentEvent("CONTENT_THREAT", { type: "SUSPICIOUS_SITE", detail: "Suspicious TLD with obfuscated URL" }, true, 0.80);
+      }
     }
 
     sendContentEvent("DOCUMENT_LOADED", { 
@@ -1039,7 +1097,18 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     categoryLabel = "PRE-CLICK REDIRECT TRAPS";
   }
 
-  const reasonText = isBettingDomain ? "Illegal online gambling activities prohibited under Public Gambling Act & IT Rules." : (result?.signals?.[0]?.description || "");
+  let reasonText = result?.signals?.[0]?.description || "";
+  if (isBettingDomain) {
+    reasonText = "Illegal online gambling activities prohibited under Public Gambling Act & IT Rules.";
+  } else if (categoryLabel.includes("MALWARE")) {
+    reasonText = reasonText || "⚠️ Fake download/install prompt detected — do NOT click Install or Download buttons!";
+  } else if (categoryLabel.includes("PHISHING") || categoryLabel.includes("SCAM")) {
+    reasonText = reasonText || "⚠️ Phishing/scam content detected — do NOT enter personal information!";
+  } else if (categoryLabel.includes("INAPPROPRIATE")) {
+    reasonText = reasonText || "⚠️ Adult/inappropriate content detected.";
+  } else if (hasPageRedirectTraps) {
+    reasonText = reasonText || "⚠️ Deceptive redirect traps detected — do NOT click buttons on this page!";
+  }
 
   // Update cached threat details for modal
   latestDetectedResult = result;

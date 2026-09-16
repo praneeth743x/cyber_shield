@@ -1082,8 +1082,62 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   const isBettingPath = !isTrustedHost && /(^\/|\/)(casino|sportsbook|live-casino|satta-matka)(\/|$)/i.test(currentPath);
   const isBettingDomain = isBettingHost || isBettingPath || currentUrl.includes("/demo/betting");
 
+  // --- LOCAL COMPREHENSIVE THREAT SCANNING (runs on every render) ---
+  const SUSPICIOUS_TLDS = [".qpon", ".xyz", ".top", ".buzz", ".click", ".loan", ".work", ".gq", ".ml", ".cf", ".tk", ".ga", ".cam", ".icu", ".monster", ".rest", ".fit", ".surf", ".bond", ".cyou", ".sbs", ".cfd", ".fun", ".quest"];
+  const hasSuspiciousTLD = !isTrustedHost && SUSPICIOUS_TLDS.some(tld => currentHost.endsWith(tld));
+  const urlLen = window.location.href.length;
+  const hasObfuscatedUrl = urlLen > 300 || /[a-zA-Z0-9]{40,}/.test(window.location.search) || /[a-zA-Z0-9]{40,}/.test(window.location.pathname);
+  
+  let localThreatType = "";
+  let localThreatDetail = "";
+  if (!isTrustedHost) {
+    const pageText = (document.body?.innerText || "").toLowerCase();
+    const pageTitle = (document.title || "").toLowerCase();
+    
+    // Fake install/download button (MALWARE)
+    let hasFakeInstall = false;
+    const installPat = /\b(install|download now|update now|download free|click here to download|install now|update required|install extension|install app|free download)\b/i;
+    document.querySelectorAll("a, button, [role='button'], [onclick]").forEach(el => {
+      const txt = (el.textContent || "").trim();
+      if (installPat.test(txt) && txt.length < 80) hasFakeInstall = true;
+    });
+    
+    // Fake video player scam
+    const hasFakeVideoPlayer = (pageText.includes("continue watching") || pageText.includes("safe mode") || pageText.includes("codec required") || pageText.includes("player update")) && (hasFakeInstall || document.querySelectorAll("video, [class*='player']").length > 0);
+    
+    // Phishing
+    const phishPat = /\b(verify your account|your account has been suspended|confirm your identity|update your payment|unusual login attempt|account locked|reset your password now|your session has expired|unauthorized access detected)\b/i;
+    const hasPhishing = (phishPat.test(pageText) || phishPat.test(pageTitle)) && (document.querySelectorAll("input[type='password']").length > 0 || hasSuspiciousTLD);
+    
+    // Scam / Tech support scam
+    const scamPat = /\b(you have won|congratulations.*winner|claim your prize|bitcoin giveaway|double your (crypto|bitcoin|money)|free gift card|lucky visitor|spin the wheel)\b/i;
+    const techScamPat = /\b(your (computer|device|pc|system) (is|has been) (infected|hacked|compromised|at risk)|trojan detected|virus found|malware detected|call .{0,5}(microsoft|apple|tech) support|windows defender alert|spyware alert)\b/i;
+    const hasScam = scamPat.test(pageText) || scamPat.test(pageTitle) || techScamPat.test(pageText) || techScamPat.test(pageTitle);
+    
+    // Adult content
+    const adultPat = /\b(porn|xxx|hentai|onlyfans|chaturbate|xvideos|pornhub|xnxx|brazzers|xhamster|redtube|youporn|cam\s?girl|live\s?sex|escort service|adult dating|nsfw content)\b/i;
+    const hasAdult = adultPat.test(pageText) || adultPat.test(pageTitle) || adultPat.test(currentHost);
+    
+    if ((hasFakeInstall && hasSuspiciousTLD) || hasFakeVideoPlayer || (hasFakeInstall && hasObfuscatedUrl)) {
+      localThreatType = "MALWARE_DISTRIBUTION";
+      localThreatDetail = "⚠️ Fake install/download prompt detected — do NOT click Install or Download buttons!";
+    } else if (hasPhishing) {
+      localThreatType = "PHISHING_SCAM";
+      localThreatDetail = "⚠️ Phishing/credential theft attempt detected — do NOT enter personal info!";
+    } else if (hasScam) {
+      localThreatType = "PHISHING_SCAM";
+      localThreatDetail = "⚠️ Scam/fraudulent content detected on this page!";
+    } else if (hasAdult) {
+      localThreatType = "INAPPROPRIATE_CONTENT";
+      localThreatDetail = "⚠️ Adult/inappropriate content detected.";
+    } else if (hasSuspiciousTLD && hasObfuscatedUrl) {
+      localThreatType = "SUSPICIOUS_SITE";
+      localThreatDetail = `⚠️ Suspicious domain (.${currentHost.split('.').pop()}) with obfuscated URL.`;
+    }
+  }
+
   let effectiveState = state;
-  if ((isBettingDomain || hasPageRedirectTraps) && (state === "SAFE" || state === "UNKNOWN" || state === "SCANNING")) {
+  if ((isBettingDomain || hasPageRedirectTraps || localThreatType) && (state === "SAFE" || state === "UNKNOWN" || state === "SCANNING")) {
     effectiveState = "WARNING";
   }
 
@@ -1091,13 +1145,15 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   let categoryLabel = "UNAUTHORIZED REDIRECT TRAPS";
   if (result && result.category && result.category !== "UNKNOWN") {
     categoryLabel = result.category.replace(/_/g, " ");
+  } else if (localThreatType) {
+    categoryLabel = localThreatType.replace(/_/g, " ");
   } else if (isBettingDomain) {
     categoryLabel = "ILLEGAL BETTING / GAMBLING";
   } else if (hasPageRedirectTraps) {
     categoryLabel = "PRE-CLICK REDIRECT TRAPS";
   }
 
-  let reasonText = result?.signals?.[0]?.description || "";
+  let reasonText = result?.signals?.[0]?.description || localThreatDetail || "";
   if (isBettingDomain) {
     reasonText = "Illegal online gambling activities prohibited under Public Gambling Act & IT Rules.";
   } else if (categoryLabel.includes("MALWARE")) {

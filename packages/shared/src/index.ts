@@ -48,6 +48,19 @@ export interface DocumentState {
   pageTitle?: string;
 }
 
+export interface VisualEvidence {
+  evidenceId: string;
+  sessionId: string;
+  tabId: number;
+  documentId: string;
+  timestamp: number;
+  url: string;
+  triggerReason: string;
+  byteLength: number;
+  hash?: string;
+  screenshotDataUrl?: string;
+}
+
 export interface SecuritySession {
   sessionId: string;
   tabId: number;
@@ -70,6 +83,7 @@ export interface SecuritySession {
   lastAnalysisAt?: number;
   lastScreenshotAt?: number;
   eventCount?: number;
+  visualEvidence?: VisualEvidence[];
 }
 
 export interface StructuredDecision {

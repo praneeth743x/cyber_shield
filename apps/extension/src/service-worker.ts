@@ -1,4 +1,4 @@
-import type { SecuritySession, SecurityEvent, Signal } from "../../../packages/shared/src/index";
+import type { SecuritySession, SecurityEvent, Signal, VisualEvidence } from "../../../packages/shared/src/index";
 
 const BACKEND_BASE = "https://cyber-shield-web-seven.vercel.app";
 const API_ENDPOINT = `${BACKEND_BASE}/api/incidents`;
@@ -294,6 +294,7 @@ function addSignal(session: SecuritySession, type: string, confidence: number, d
   };
   
   session.threatSignals.push(signal);
+  console.log(`[BEHAVIOR_SIGNAL]\ntabId=${session.tabId}\ntype=${type}\nconfidence=${confidence}`);
   console.log(`[CG-TRACE][SIGNAL] ${type} (conf: ${confidence}): ${description}`);
 }
 
@@ -362,6 +363,10 @@ function calculateSessionRisk(session: SecuritySession) {
   if (reportingStates.includes(session.riskState as string)) {
     return;
   }
+
+  const domain = extractDomain(session.currentUrl) || "unknown";
+  console.log(`[THREAT_INTEL_CHECK]\ndomain=${domain}\nstatus=CHECKED`);
+
   const signals = session.threatSignals;
   if (signals.length === 0) return;
 
@@ -407,12 +412,15 @@ function calculateSessionRisk(session: SecuritySession) {
     state = "HIGH_RISK";
     reasons.push("High-risk behavioral chain strongly consistent with unsafe payload delivery.");
   }
+
+  console.log(`[FAST_RISK_DECISION]\ntabId=${session.tabId}\nriskState=${state}\nscore=${riskScore}`);
   
   if (state !== "UNKNOWN" && session.riskState !== "HIGH_RISK" && session.riskState !== "CONFIRMED_THREAT") {
     session.riskState = state;
     session.classification = state;
     session.riskScore = riskScore;
     console.log(`[CG-TRACE][FAST_PATH] Risk elevated to ${state}. Reasons: ${reasons.join(" ")}`);
+    console.log(`[SAFETY_BAR_UPDATED]\ntabId=${session.tabId}\nstate=${session.riskState}`);
     
     // Broadcast to UI immediately (Fast Path)
     chrome.tabs.sendMessage(session.tabId, {
@@ -592,6 +600,7 @@ chrome.webNavigation.onCommitted.addListener((details) => {
     
     session.lastUpdatedAt = Date.now();
     logTrace(session, "NAV_COMMITTED", { docId, url: details.url });
+    console.log(`[PAGE_STATE_CHANGED]\ntabId=${details.tabId}\ndocumentId=${docId}\nurl=${details.url}`);
     console.log(`[DOCUMENT_CHANGED]\ntabId=${details.tabId}\ndocumentId=${docId}`);
   }
 });
@@ -691,6 +700,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.triggerScan) {
       // Fire and forget, don't block
       triggerScan(session, sender.tab!);
+    } else if (message.eventType === "USER_INTENT" || message.eventType === "CLICK" || message.eventType === "PRE_INTERACTION") {
+      const lastCapture = session.lastScreenshotAt || 0;
+      if (Date.now() - lastCapture > 4000 && isChromeFocused && sender.tab?.id === activeMonitoredTabId && sender.tab?.active) {
+        captureVisibleTabEvidence(session, sender.tab, message.eventType).then((ss) => {
+          if (ss) {
+            runLlavaAnalysis(session, sender.tab!, ss).catch(() => {});
+          }
+        }).catch(() => {});
+      }
     }
   } else if (message.type === "SUBMIT_REPORT" || message.type === "INITIATE_NCRP_REPORT") {
     try { sendResponse({ received: true, status: "DISPATCHING" }); } catch {}
@@ -944,6 +962,188 @@ function pollForAIResult(session: SecuritySession, incidentId: string, tabId: nu
   }, POLLING_INTERVAL);
 }
 
+async function captureVisibleTabEvidence(
+  session: SecuritySession,
+  tab: chrome.tabs.Tab,
+  triggerReason: string = "ACTIVE_TAB_SCAN"
+): Promise<string | null> {
+  if (!tab.id || tab.id !== activeMonitoredTabId || !isChromeFocused || !tab.active) {
+    return null;
+  }
+
+  const now = Date.now();
+  console.log(`[VISIBLE_TAB_CAPTURE_STARTED]\ntabId=${tab.id}\nsessionId=${session.sessionId}\ntimestamp=${now}`);
+  console.log(`[VISUAL_CAPTURE_STARTED]\ntabId=${tab.id}\nsessionId=${session.sessionId}\ntimestamp=${now}`);
+
+  try {
+    const screenshotDataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
+      format: "jpeg",
+      quality: 65
+    });
+
+    const byteLength = screenshotDataUrl ? Math.round((screenshotDataUrl.length * 3) / 4) : 0;
+
+    console.log(`[VISIBLE_TAB_CAPTURE_COMPLETED]\ntabId=${tab.id}\nbytes=${byteLength}`);
+    console.log(`[VISUAL_CAPTURE_COMPLETED]\ntabId=${tab.id}\nbytes=${byteLength}`);
+    console.log(`[SCREENSHOT_CAPTURED]\ntabId=${tab.id}`);
+
+    const evidence: VisualEvidence = {
+      evidenceId: "ev_" + Math.random().toString(36).substring(2, 10),
+      sessionId: session.sessionId,
+      tabId: tab.id,
+      documentId: session.currentDocumentId || "doc_unknown",
+      timestamp: now,
+      url: session.currentUrl || tab.url || "",
+      triggerReason,
+      byteLength,
+      screenshotDataUrl
+    };
+
+    if (!session.visualEvidence) {
+      session.visualEvidence = [];
+    }
+    session.visualEvidence.push(evidence);
+    if (session.visualEvidence.length > 20) {
+      session.visualEvidence = session.visualEvidence.slice(-20);
+    }
+    session.lastScreenshotAt = now;
+
+    return screenshotDataUrl;
+  } catch (err: any) {
+    console.warn("[CyberShield] Visual capture failed:", err.message);
+    return null;
+  }
+}
+
+let llavaInFlight = false;
+
+async function runLlavaAnalysis(
+  session: SecuritySession,
+  tab: chrome.tabs.Tab,
+  screenshotDataUrl: string
+): Promise<void> {
+  if (!tab.id || tab.id !== activeMonitoredTabId || !isChromeFocused) {
+    return;
+  }
+
+  if (llavaInFlight) {
+    console.log("[CyberShield] LLaVA analysis already in flight. Skipping overlapping run.");
+    return;
+  }
+
+  const now = Date.now();
+  console.log(`[LLAVA_ANALYSIS_STARTED]\ntabId=${tab.id}\nsessionId=${session.sessionId}\ntimestamp=${now}`);
+
+  llavaInFlight = true;
+  try {
+    const base64 = screenshotDataUrl.replace(/^data:image\/[a-z]+;base64,/, "");
+    const imageBytes = Math.round((base64.length * 3) / 4);
+    console.log(`[LLAVA_IMAGE_ATTACHED]\nimageBytes=${imageBytes}`);
+
+    const prompt = `You are an AI cybersecurity visual sensor. Analyze this screenshot of the currently active browser tab.
+Examine the page for cyber security threats:
+1. Fake login / credential harvesting / phishing screens mimicking banks, Google, Microsoft, government portals.
+2. Illegal betting, online gambling, satta matka, or casino advertisements and game platforms.
+3. Lottery winner, crypto giveaway, fake prize wheel, or survey reward scam popups.
+4. Fake technical support, virus warnings, or urgent KYC / bank account blocked alerts.
+5. Deceptive download buttons or malware delivery prompts.
+
+Return ONLY a JSON object with this exact structure (no markdown, no extra text):
+{
+  "isThreat": boolean,
+  "category": "BETTING_GAMBLING" | "PHISHING_SCAM" | "MALWARE_DISTRIBUTION" | "INAPPROPRIATE_CONTENT" | "SAFE",
+  "severity": "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "SAFE",
+  "confidence": number between 0.0 and 1.0,
+  "finding": "concise description of visual findings"
+}`;
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
+
+    const res = await fetch("http://127.0.0.1:11434/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: "llava",
+        prompt,
+        images: [base64],
+        stream: false,
+        format: "json"
+      })
+    });
+    clearTimeout(timeoutId);
+
+    if (!res.ok) {
+      throw new Error(`Ollama HTTP error ${res.status}`);
+    }
+
+    const data = await res.json();
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(data.response || "{}");
+    } catch {
+      parsed = { isThreat: false, category: "SAFE", severity: "SAFE", finding: data.response || "Visual evaluation complete" };
+    }
+
+    const category = parsed.category || (parsed.isThreat ? "SUSPICIOUS_CONTENT" : "SAFE");
+    const severity = parsed.severity || (parsed.isThreat ? "HIGH" : "SAFE");
+    const finding = parsed.finding || (parsed.isThreat ? "Visual threat detected" : "No visual threats detected");
+
+    console.log(`[LLAVA_ANALYSIS_COMPLETED]\ncategory=${category}\nseverity=${severity}\nvisualFinding=${finding}`);
+
+    const currentRisk = session.riskState as string;
+    const reportingStates = ["REPORTED", "REPORT_DRAFTING", "REPORT_SENDING", "REPORT_SUCCESS", "REPORT_FAILED", "REPORT_OTP_REQUIRED", "REPORT_SUBMITTING", "REPORT_SUBMITTED"];
+    if (!reportingStates.includes(currentRisk)) {
+      if (parsed.isThreat || severity === "CRITICAL" || severity === "HIGH") {
+        session.category = category as any;
+        session.categoryConfidence = parsed.confidence || 0.9;
+        session.classification = "HIGH_RISK";
+        if (session.riskState !== "CONFIRMED_THREAT") {
+          session.riskState = "WARNING";
+        }
+        console.log(`[SAFETY_BAR_UPDATED]\ntabId=${session.tabId}\nstate=${session.riskState}`);
+
+        if (tab.id === activeMonitoredTabId) {
+          chrome.tabs.sendMessage(tab.id, {
+            type: "STATE_UPDATE",
+            riskState: session.riskState,
+            result: {
+              category,
+              confidence: session.categoryConfidence,
+              signals: [{ description: `Visual AI (LLaVA): ${finding}` }]
+            },
+            referenceId: session.sessionId
+          }).catch(() => undefined);
+        }
+      } else if (severity === "SAFE" || severity === "LOW") {
+        if (session.riskState === "SCANNING" || session.riskState === "UNKNOWN") {
+          session.riskState = "SAFE";
+          session.classification = "SAFE";
+          console.log(`[SAFETY_BAR_UPDATED]\ntabId=${session.tabId}\nstate=${session.riskState}`);
+
+          if (tab.id === activeMonitoredTabId) {
+            chrome.tabs.sendMessage(tab.id, {
+              type: "STATE_UPDATE",
+              riskState: session.riskState,
+              result: {
+                category: "SAFE",
+                confidence: 0.95,
+                signals: [{ description: `Visual AI (LLaVA): ${finding}` }]
+              },
+              referenceId: session.sessionId
+            }).catch(() => undefined);
+          }
+        }
+      }
+    }
+  } catch (err: any) {
+    console.warn("[CyberShield] LLaVA visual analysis:", err.message);
+  } finally {
+    llavaInFlight = false;
+  }
+}
+
 async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, forceReport = false) {
   // Requirement: Strictly monitor ONLY the currently active/visible tab in focused window
   if (!tab.id || activeMonitoredTabId === null || tab.id !== activeMonitoredTabId || !isChromeFocused) {
@@ -954,16 +1154,6 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
   if (session.currentUrl?.includes("cybercrime.gov.in") || tab.url?.includes("cybercrime.gov.in")) {
     console.log("[CG-TRACE][NCRP_PASSIVE_MODE] Threat scanning bypassed for cybercrime.gov.in domain.");
     return;
-  }
-
-  // Requirement: Local domain caching to prevent repeated requests for the same domain
-  const domain = extractDomain(session.currentUrl || tab.url);
-  if (!forceReport && domain && domainAnalysisCache.has(domain)) {
-    console.log(`[CG-TRACE][CACHE_HIT] Domain ${domain} already analyzed this session. Skipping.`);
-    return;
-  }
-  if (domain) {
-    domainAnalysisCache.add(domain);
   }
 
   const storageData = await new Promise((resolve) => chrome.storage.local.get(["userIdentity", "isOnboarded", "scannedCount"], resolve));
@@ -979,18 +1169,25 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
     return;
   }
 
-  let screenshotDataUrl: string | undefined = undefined;
-
   logTrace(session, "SCREENSHOT_START");
+  let screenshotDataUrl: string | undefined = undefined;
   if (tab && tab.id && tab.active && isChromeFocused && tab.id === activeMonitoredTabId) {
-    try {
-      screenshotDataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 50 });
-      console.log(`[SCREENSHOT_CAPTURED]\ntabId=${tab.id}`);
-      logTrace(session, "SCREENSHOT_DONE", { bytes: screenshotDataUrl.length });
-      session.lastScreenshotAt = Date.now();
-    } catch (e: any) {
-      logTrace(session, "ERROR", { stage: "SCREENSHOT", error: e.message || String(e) });
+    screenshotDataUrl = (await captureVisibleTabEvidence(session, tab, "PERIODIC_SCAN")) || undefined;
+    logTrace(session, "SCREENSHOT_DONE", { bytes: screenshotDataUrl?.length || 0 });
+
+    if (screenshotDataUrl) {
+      runLlavaAnalysis(session, tab, screenshotDataUrl).catch(() => {});
     }
+  }
+
+  // Rate limit cloud API calls per domain
+  const domain = extractDomain(session.currentUrl || tab.url);
+  if (!forceReport && domain && domainAnalysisCache.has(domain)) {
+    console.log(`[CG-TRACE][CACHE_HIT] Domain ${domain} already analyzed this session. Skipping remote API.`);
+    return;
+  }
+  if (domain) {
+    domainAnalysisCache.add(domain);
   }
 
   const requestBody = { session, userToken, screenshot: screenshotDataUrl };

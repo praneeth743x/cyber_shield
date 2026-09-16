@@ -10,10 +10,10 @@ interface Rule {
 
 // Semantic Topic Groups (not direct malicious indicators, just category)
 const SEMANTIC_TOPICS: Record<string, { terms: string[], category: Category, weight: number }> = {
-  gambling_core: { terms: ["casino", "bookmaker", "sportsbook", "betting", "wager"], category: "BETTING_GAMBLING", weight: 3 },
-  gambling_secondary: { terms: ["odds", "jackpot", "lottery", "roulette", "blackjack", "slots", "bonus", "deposit"], category: "BETTING_GAMBLING", weight: 1 },
+  gambling_core: { terms: ["casino", "bookmaker", "sportsbook", "satta matka", "live roulette", "sports betting"], category: "BETTING_GAMBLING", weight: 3 },
+  gambling_secondary: { terms: ["jackpot", "slot machine", "blackjack table", "live dealer", "win real cash"], category: "BETTING_GAMBLING", weight: 1 },
   adult_core: { terms: ["porn", "sex", "escort", "nsfw"], category: "INAPPROPRIATE_CONTENT", weight: 3 },
-  adult_secondary: { terms: ["18+", "age-restricted", "explicit"], category: "INAPPROPRIATE_CONTENT", weight: 1 }
+  adult_secondary: { terms: ["18+", "age-restricted", "explicit adult"], category: "INAPPROPRIATE_CONTENT", weight: 1 }
 };
 
 // Security Threat Rules (these indicate risk, not just category)
@@ -29,14 +29,17 @@ const KNOWN_SAFE_DOMAINS = [
   "nytimes.com", "cnn.com", "reuters.com", "bloomberg.com", "theguardian.com", 
   "youtube.com", "github.com", "stackoverflow.com", "gov.in", "nic.in",
   "microsoft.com", "apple.com", "amazon.com", "facebook.com", "x.com", "twitter.com", "reddit.com",
-  "britannica.com", "wikimedia.org", "unsplash.com", "cloudfront.net"
+  "britannica.com", "wikimedia.org", "unsplash.com", "cloudfront.net",
+  "opera.com", "mozilla.org", "steampowered.com", "steamcommunity.com", "twitch.tv",
+  "discord.com", "netflix.com", "spotify.com", "cloudflare.com", "linkedin.com",
+  "instagram.com", "whatsapp.com", "zoom.us", "slack.com", "notion.so", "figma.com",
+  "adobe.com", "npmjs.com"
 ];
 
-const BETTING_PLATFORM_PATTERNS = [
-  "1xlite", "1xbet", "1x", "betting", "bet", "casino", "gambling", "slots", "poker", 
-  "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "bet24", "betway",
-  "dafabet", "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet",
-  "playinexch", "casinoclub", "win55"
+const BETTING_PLATFORM_DOMAINS = [
+  "1xlite", "1xbet", "bet365", "bet24", "betway", "dafabet", "melbet", "mostbet",
+  "fairplay", "sky247", "lotus365", "parimatch", "cricbet", "playinexch", "casinoclub",
+  "win55", "stake.com", "stake.bet"
 ];
 
 export function generateSignals(session: any): DetectionResult {
@@ -57,7 +60,9 @@ export function generateSignals(session: any): DetectionResult {
   } catch {}
 
   const isMediaFile = /\.(jpg|jpeg|png|gif|webp|svg|avif|mp4|webm)$/i.test(urlPath);
-  const isKnownSafeDomain = isMediaFile || KNOWN_SAFE_DOMAINS.some(d => hostname === d || hostname.endsWith("." + d));
+  const isKnownSafeDomain = isMediaFile || 
+    hostname.endsWith(".gov") || hostname.endsWith(".edu") || hostname.endsWith(".mil") ||
+    KNOWN_SAFE_DOMAINS.some(d => hostname === d || hostname.endsWith("." + d));
 
   const events = session.events || [];
   
@@ -115,8 +120,12 @@ export function generateSignals(session: any): DetectionResult {
   }
 
   // Domain pattern match for actual betting platforms
-  const fullUrl = (session.currentUrl || "").toLowerCase();
-  const isBettingPlatformDomain = BETTING_PLATFORM_PATTERNS.some(p => hostname.includes(p) || fullUrl.includes(p));
+  const isBettingPlatformDomain = !isKnownSafeDomain && (
+    BETTING_PLATFORM_DOMAINS.some(p => hostname === p || hostname.endsWith("." + p) || hostname.includes(p)) ||
+    hostname.endsWith(".bet") ||
+    hostname.endsWith(".casino") ||
+    /(^\/|\/)(casino|sportsbook|live-casino|satta-matka)(\/|$)/i.test(urlPath)
+  );
   if (isBettingPlatformDomain) {
     finalCat = "BETTING_GAMBLING";
     maxCatScore = Math.max(maxCatScore, 10);
@@ -140,7 +149,7 @@ export function generateSignals(session: any): DetectionResult {
 
      // Only elevate risk if NOT a known safe domain AND (is a betting platform OR has transactional gambling terms)
      if (!isKnownSafeDomain) {
-       const hasTransactionalTerms = ["deposit", "withdrawal", "register", "signup bonus", "win real cash", "play now"].some(t => haystack.includes(t));
+       const hasTransactionalTerms = ["deposit cash", "withdrawal request", "signup bonus", "win real cash", "play for money"].some(t => haystack.includes(t));
        if (isBettingPlatformDomain || (finalCat === "BETTING_GAMBLING" && hasTransactionalTerms) || finalCat === "PHISHING" || finalCat === "MALWARE") {
          maxRiskConf = Math.max(maxRiskConf, 0.88);
        }

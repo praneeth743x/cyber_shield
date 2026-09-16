@@ -55,6 +55,11 @@ if (curHost.includes("cybercrime.gov.in")) {
   let isMinimized = false;
   let isTabMonitoringActive = false;
 
+  // Cached threat details for the Details modal
+  let latestDetectedResult: any = null;
+  let latestDetectedState: string = "UNKNOWN";
+  let latestDetectedCategory: string = "UNKNOWN";
+
   let hydrationTimeouts: any[] = [];
   function clearPendingTimeouts() {
     hydrationTimeouts.forEach(t => clearTimeout(t));
@@ -168,14 +173,20 @@ function captureAndSendContent(triggerScan = false) {
     const hostname = window.location.hostname.toLowerCase();
     const isSearchEngine = hostname.includes("google.") || hostname.includes("bing.com") || hostname.includes("duckduckgo.") || hostname.includes("yahoo.com");
 
-    const bettingKeywords = [
-      "1xbet", "1xlite", "1x", "betting", "bet", "casino", "gambling", "slots", "poker", 
-      "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "bet24", "betway",
-      "dafabet", "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet"
+    const BETTING_BRANDS = [
+      "1xbet", "1xlite", "bet365", "bet24", "betway", "dafabet", "melbet",
+      "mostbet", "fairplay", "sky247", "lotus365", "parimatch", "cricbet",
+      "playinexch", "casinoclub", "win55"
     ];
-    const isBetting = !isSearchEngine && bettingKeywords.some(kw => currentUrl.includes(kw));
+    const BETTING_HOST_REGEX = /(^|\.)(1xbet|bet365|betway|dafabet|melbet|mostbet|parimatch|cricbet|fairplay|sky247|lotus365)\./i;
+    const isBettingPlatform = !isSearchEngine && (
+      BETTING_HOST_REGEX.test(hostname) ||
+      hostname.endsWith(".bet") ||
+      hostname.endsWith(".casino") ||
+      BETTING_BRANDS.some(b => hostname === b || hostname.endsWith("." + b) || hostname.includes("." + b + "."))
+    );
 
-    if (isBetting || currentUrl.includes('/demo/betting')) {
+    if (currentUrl.includes('/demo/betting') || isBettingPlatform) {
       sendContentEvent("DEMO_TRIGGER", { type: "ILLEGAL_BETTING" }, true, 1.0);
     } else if (currentUrl.includes('/demo/scam') || currentUrl.includes('/demo/phishing')) {
       sendContentEvent("DEMO_TRIGGER", { type: "PHISHING_SCAM" }, true, 1.0);
@@ -224,6 +235,7 @@ function inspectElementRisk(el: HTMLElement): { isRisky: boolean; title: string;
 
   const href = (link as HTMLAnchorElement).href || link.getAttribute("data-href") || link.getAttribute("data-url") || link.getAttribute("onclick") || "";
   const lower = href.toLowerCase();
+  const isDemoPage = window.location.pathname.startsWith("/demo/") || window.location.href.includes("pre-click-redirect");
 
   if (lower.includes("/api/test/redirect") || lower.includes("type=multihop") || lower.includes("type=downgrade") || lower.includes("type=ip") || lower.includes("type=scam") || lower.includes("type=punycode") || lower.includes("type=circular")) {
     return {
@@ -234,7 +246,7 @@ function inspectElementRisk(el: HTMLElement): { isRisky: boolean; title: string;
     };
   }
 
-  if (lower.includes("verify-kyc") || lower.includes("bank-secure") || lower.includes("claim-bonus") || lower.includes("xn--") || lower.includes("192.168.")) {
+  if (lower.includes("verify-kyc") || lower.includes("bank-secure") || (lower.includes("xn--") && !lower.includes("google.com")) || lower.includes("192.168.")) {
     return {
       isRisky: true,
       title: "⛔ DO NOT CLICK THIS LINK!",
@@ -243,7 +255,7 @@ function inspectElementRisk(el: HTMLElement): { isRisky: boolean; title: string;
     };
   }
 
-  if (lower.includes("1xbet") || lower.includes("casino") || lower.includes("betting") || lower.includes("satta")) {
+  if (/(^|\.)(1xbet|bet365|betway|dafabet|melbet|mostbet|parimatch|cricbet)\./i.test(lower) || lower.endsWith(".bet") || lower.endsWith(".casino")) {
     return {
       isRisky: true,
       title: "⛔ DO NOT CLICK: Prohibited Betting Platform!",
@@ -252,14 +264,16 @@ function inspectElementRisk(el: HTMLElement): { isRisky: boolean; title: string;
     };
   }
 
-  const text = (link.innerText || "").toLowerCase();
-  if (text.includes("3-hop") || text.includes("downgrade") || text.includes("scam") || text.includes("punycode") || text.includes("atob") || text.includes("location.assign") || text.includes("ip redirect")) {
-    return {
-      isRisky: true,
-      title: "⛔ DO NOT CLICK THIS BUTTON!",
-      sub: `Deceptive Redirection Trap: ${link.innerText.trim()}`,
-      targetUrl: href
-    };
+  if (isDemoPage) {
+    const text = (link.innerText || "").toLowerCase();
+    if (text.includes("3-hop") || text.includes("downgrade") || text.includes("scam") || text.includes("punycode") || text.includes("atob") || text.includes("location.assign") || text.includes("ip redirect")) {
+      return {
+        isRisky: true,
+        title: "⛔ DO NOT CLICK THIS BUTTON!",
+        sub: `Deceptive Redirection Trap: ${link.innerText.trim()}`,
+        targetUrl: href
+      };
+    }
   }
 
   return { isRisky: false, title: "", sub: "", targetUrl: href };
@@ -949,11 +963,6 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
 
   const isRedirectDemo = currentUrl.includes("/demo/pre-click-redirect") || currentUrl.includes("/demo/redirect") || currentUrl.includes("pre%20click%20redirect");
 
-  // Check if page contains clickjacking overlays or dangerous redirect links
-  const hasPageRedirectTraps = isRedirectDemo || Boolean(
-    document.querySelector("a[href*='redirect'], a[href*='test'], button[data-href*='redirect'], [data-transparent-overlay='true'], #test-invisible-overlay, [onclick*='location'], [onclick*='atob']")
-  );
-
   const isTrustedHost = !isRedirectDemo && !currentPath.includes("/demo/") && (
     currentHost.includes("google.") ||
     currentHost.includes("gmail.") ||
@@ -962,15 +971,58 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     currentHost.includes("bing.com") ||
     currentHost.includes("duckduckgo.com") ||
     currentHost.includes("yahoo.com") ||
-    currentHost.includes("cybercrime.gov.in")
+    currentHost.includes("cybercrime.gov.in") ||
+    currentHost.includes("opera.com") ||
+    currentHost.includes("mozilla.org") ||
+    currentHost.includes("github.com") ||
+    currentHost.includes("stackoverflow.com") ||
+    currentHost.includes("wikipedia.org") ||
+    currentHost.includes("steampowered.com") ||
+    currentHost.includes("steamcommunity.com") ||
+    currentHost.includes("twitch.tv") ||
+    currentHost.includes("discord.com") ||
+    currentHost.includes("netflix.com") ||
+    currentHost.includes("spotify.com") ||
+    currentHost.includes("apple.com") ||
+    currentHost.includes("amazon.") ||
+    currentHost.includes("cloudflare.com") ||
+    currentHost.includes("linkedin.com") ||
+    currentHost.includes("twitter.com") ||
+    currentHost.includes("x.com") ||
+    currentHost.includes("reddit.com") ||
+    currentHost.includes("facebook.com") ||
+    currentHost.includes("instagram.com") ||
+    currentHost.includes("whatsapp.com") ||
+    currentHost.includes("zoom.us") ||
+    currentHost.includes("slack.com") ||
+    currentHost.includes("notion.so") ||
+    currentHost.includes("figma.com") ||
+    currentHost.includes("adobe.com") ||
+    currentHost.includes("npmjs.com") ||
+    currentHost.endsWith(".gov") ||
+    currentHost.endsWith(".edu") ||
+    currentHost.endsWith(".mil")
   );
 
-  const bettingKeywords = [
-    "1xbet", "1xlite", "1x", "betting", "bet", "casino", "gambling", "slots", "poker", 
-    "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "bet24", "betway",
-    "dafabet", "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet"
+  // Check if page contains clickjacking overlays or dangerous redirect links
+  const hasPageRedirectTraps = isRedirectDemo || (!isTrustedHost && Boolean(
+    document.querySelector("[data-transparent-overlay='true'], #test-invisible-overlay, a[href*='/api/test/redirect'], button[data-href*='/api/test/redirect'], [onclick*='atob(']")
+  ));
+
+  const BETTING_BRANDS = [
+    "1xbet", "1xlite", "bet365", "bet24", "betway", "dafabet", "melbet",
+    "mostbet", "fairplay", "sky247", "lotus365", "parimatch", "cricbet",
+    "playinexch", "casinoclub", "win55"
   ];
-  const isBettingDomain = !isTrustedHost && bettingKeywords.some(kw => currentHost.includes(kw) || currentPath.includes(kw));
+  const BETTING_HOST_REGEX = /(^|\.)(1xbet|bet365|betway|dafabet|melbet|mostbet|parimatch|cricbet|fairplay|sky247|lotus365)\./i;
+  const isBettingHost = !isTrustedHost && (
+    BETTING_HOST_REGEX.test(currentHost) ||
+    currentHost.endsWith(".bet") ||
+    currentHost.endsWith(".casino") ||
+    BETTING_BRANDS.some(b => currentHost === b || currentHost.startsWith(b + ".") || currentHost.includes("." + b + "."))
+  );
+  const isBettingPath = !isTrustedHost && /(^\/|\/)(casino|sportsbook|live-casino|satta-matka)(\/|$)/i.test(currentPath);
+  const isBettingDomain = isBettingHost || isBettingPath || currentUrl.includes("/demo/betting");
 
   let effectiveState = state;
   if ((isBettingDomain || hasPageRedirectTraps) && (state === "SAFE" || state === "UNKNOWN" || state === "SCANNING")) {
@@ -978,8 +1030,21 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   }
 
   const confidencePct = result && result.confidence ? Math.round(result.confidence * 100) : 0;
-  const categoryLabel = (isBettingDomain ? "BETTING GAMBLING" : (result && result.category ? result.category.replace(/_/g, " ") : "UNAUTHORIZED REDIRECT TRAPS"));
+  let categoryLabel = "UNAUTHORIZED REDIRECT TRAPS";
+  if (result && result.category && result.category !== "UNKNOWN") {
+    categoryLabel = result.category.replace(/_/g, " ");
+  } else if (isBettingDomain) {
+    categoryLabel = "ILLEGAL BETTING / GAMBLING";
+  } else if (hasPageRedirectTraps) {
+    categoryLabel = "PRE-CLICK REDIRECT TRAPS";
+  }
+
   const reasonText = isBettingDomain ? "Illegal online gambling activities prohibited under Public Gambling Act & IT Rules." : (result?.signals?.[0]?.description || "");
+
+  // Update cached threat details for modal
+  latestDetectedResult = result;
+  latestDetectedState = effectiveState;
+  latestDetectedCategory = categoryLabel;
 
   let icon = "🛡️";
   let title = "CyberGuard Protected";
@@ -994,7 +1059,6 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     barClass = msg.customBarClass || "cg-bar-warning";
     actions = `
       <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
-      <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Threat</button>
     `;
   } else if (effectiveState === "REPORT_DRAFTING") {
     icon = "📝";
@@ -1028,7 +1092,6 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     barClass = "cg-bar-warning";
     actions = `
       <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
-      <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Threat</button>
     `;
   } else if (effectiveState === "REPORT_RECOMMENDED" || effectiveState === "REPORTABLE_INCIDENT" || effectiveState === "WARNING" || effectiveState === "CONFIRMED_THREAT") {
     icon = "🚨";
@@ -1037,7 +1100,6 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     barClass = "cg-bar-warning";
     actions = `
       <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
-      <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Incident</button>
     `;
   } else if (effectiveState === "SAFE" || effectiveState === "UNKNOWN") {
     icon = "🛡️";
@@ -1129,16 +1191,26 @@ function dispatchReportAction(buttonEl?: HTMLButtonElement | null) {
 }
 
 function showDetailsModal() {
-  const currentUrl = window.location.href.toLowerCase();
-  const isRedirect = currentUrl.includes("redirect") || Boolean(document.querySelector("a[href*='redirect'], #test-invisible-overlay"));
-  const category = isRedirect ? "PRE-CLICK REDIRECT & CLICKJACKING TRAPS" : "ILLEGAL BETTING / GAMBLING";
-  const desc = isRedirect 
-    ? "Deceptive multi-hop redirect endpoints, protocol downgrade triggers, or invisible clickjacking overlays detected on this page. Pre-click inspection engine is armed to block harmful navigation."
-    : "Illegal online gambling activities prohibited under Public Gambling Act & IT Rules.";
+  const category = latestDetectedCategory || "UNKNOWN";
+  
+  let desc = "CyberGuard is monitoring this page.";
+  if (category.includes("REDIRECT") || category.includes("TRAP")) {
+    desc = "Deceptive multi-hop redirect endpoints, protocol downgrade triggers, or invisible clickjacking overlays detected on this page. Pre-click inspection engine is armed to block harmful navigation.";
+  } else if (category.includes("BETTING") || category.includes("GAMBLING")) {
+    desc = "Illegal online gambling activities prohibited under Public Gambling Act & IT Rules.";
+  } else if (category.includes("PHISHING") || category.includes("SCAM")) {
+    desc = "Phishing or scam content detected. Do not enter personal information.";
+  } else if (category.includes("MALWARE")) {
+    desc = "Potential malware distribution detected. Do not download files from this page.";
+  } else if (category.includes("INAPPROPRIATE")) {
+    desc = "Inappropriate or restricted content detected.";
+  } else if (latestDetectedResult?.signals?.[0]?.description) {
+    desc = latestDetectedResult.signals[0].description;
+  }
 
   showToast(`🛡️ CyberGuard: ${category} detected.`);
   try {
-    alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ${category}\nStatus: WARNING - Deceptive links detected on page.\nProtection: Pre-click engine will inspect & intercept all destination links before navigation.\nAction: Instant Email Evidence Dispatch to praneeth743x@gmail.com.`);
+    alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ${category}\nStatus: ${latestDetectedState}\nDetails: ${desc}\nProtection: Pre-click engine will inspect & intercept all destination links before navigation.`);
   } catch {}
 }
 

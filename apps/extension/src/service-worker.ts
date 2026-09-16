@@ -305,9 +305,9 @@ function evaluateRedirectRisk(
 
   // 4. Betting / Gambling / Scam Keyword Check
   const suspiciousKeywords = [
-    "1xbet", "1xlite", "betting", "bet", "casino", "gambling", "slots", "poker",
-    "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "dafabet",
-    "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet",
+    "1xbet", "1xlite", "betting-app", "online-betting", "casino", "gambling", "slot-machine", "poker-game",
+    "live-roulette", "satta-matka", "satta", "matka", "khelo-cricket", "parimatch", "stake.com", "bet365", "dafabet",
+    "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator-game", "cricbet",
     "verify-kyc", "pan-update", "bank-secure", "win-cash", "free-gift", "gift-card-claim",
     "telegram-airdrop", "earnmoney", "crypto-reward", "claim-bonus", "apk-download"
   ];
@@ -685,20 +685,32 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
 
   // 6. Betting & Gambling Platform Detection
   const currentUrl = (session.currentUrl || "").toLowerCase();
-  const isSearchEngine = currentUrl.includes("google.com") || currentUrl.includes("google.co") || currentUrl.includes("bing.com") || currentUrl.includes("duckduckgo.com") || currentUrl.includes("yahoo.com");
+  const domain = extractDomain(currentUrl) || "";
+  const isSearchEngine = domain.includes("google.") || domain.includes("bing.com") || domain.includes("duckduckgo.com") || domain.includes("yahoo.com");
 
-  const bettingKeywords = [
-    "1xbet", "1xlite", "1x", "betting", "bet", "casino", "gambling", "slots", "poker", 
-    "roulette", "satta", "matka", "khelo", "parimatch", "stake", "bet365", "bet24", "betway",
-    "dafabet", "melbet", "mostbet", "fairplay", "sky247", "lotus365", "aviator", "cricbet"
+  const BETTING_BRANDS = [
+    "1xbet", "1xlite", "bet365", "bet24", "betway", "dafabet", "melbet", "mostbet",
+    "fairplay", "sky247", "lotus365", "parimatch", "cricbet", "playinexch", "casinoclub", "win55"
   ];
-  if (!isSearchEngine && (bettingKeywords.some(kw => currentUrl.includes(kw)) || ((event.type as string) === "DEMO_TRIGGER" && event.context?.type === "ILLEGAL_BETTING"))) {
+  const BETTING_HOST_REGEX = /(^|\.)(1xbet|bet365|betway|dafabet|melbet|mostbet|parimatch|cricbet|fairplay|sky247|lotus365)\./i;
+  const isBettingSite = !isSearchEngine && (
+    BETTING_HOST_REGEX.test(domain) ||
+    domain.endsWith(".bet") ||
+    domain.endsWith(".casino") ||
+    BETTING_BRANDS.some(b => domain === b || domain.endsWith("." + b) || domain.includes("." + b + ".")) ||
+    ((event.type as string) === "DEMO_TRIGGER" && event.context?.type === "ILLEGAL_BETTING") ||
+    currentUrl.includes("/demo/betting")
+  );
+
+  if (isBettingSite) {
     addSignal(session, "ILLEGAL_BETTING", 0.98, "Illegal betting/gambling platform detected", event);
+    session.category = "BETTING_GAMBLING" as any;
   }
 
   // Pre-Click Redirect Traps & Clickjacking Sensing
   if (((event.type as string) === "DEMO_TRIGGER" && event.context?.type === "UNAUTHORIZED_REDIRECT") || currentUrl.includes("/demo/pre-click-redirect") || currentUrl.includes("/demo/redirect")) {
     addSignal(session, "MULTIPLE_REDIRECTS", 0.98, "Deceptive multi-hop redirect traps and clickjacking overlays detected", event);
+    session.category = "UNAUTHORIZED_REDIRECT" as any;
   }
 }
 
@@ -740,23 +752,28 @@ function calculateSessionRisk(session: SecuritySession) {
   
   if (hasBetting) {
     state = "WARNING";
+    session.category = "BETTING_GAMBLING" as any;
     reasons.push("Illegal betting/gambling platform detected.");
   } else if (hasMultipleRedirects) {
     state = "WARNING";
+    session.category = "UNAUTHORIZED_REDIRECT" as any;
     reasons.push("Deceptive multi-hop redirect traps and clickjacking layers detected. Do not click buttons on this page!");
   } else if (hasUnexpectedNav && !hasMaliciousMechanics) {
     // Just a promotional redirect
     state = "SUSPICIOUS";
+    session.category = "SUSPICIOUS_CONTENT" as any;
     reasons.push("Unexpected navigation or promotional redirect.");
   }
   
   if (hasUnexpectedNav && hasMaliciousMechanics) {
     state = "HIGH_RISK";
+    session.category = "MALWARE_DISTRIBUTION" as any;
     reasons.push("Multiple suspicious navigation and potentially malicious behaviors detected.");
   }
   
   if (hasMultipleRedirects && hasMaliciousMechanics) {
     state = "HIGH_RISK";
+    session.category = "UNAUTHORIZED_REDIRECT" as any;
     reasons.push("High-risk behavioral chain strongly consistent with unsafe payload delivery.");
   }
 
@@ -775,7 +792,7 @@ function calculateSessionRisk(session: SecuritySession) {
       sessionId: session.sessionId,
       riskState: session.riskState,
       result: {
-        category: session.riskState,
+        category: session.category || "UNAUTHORIZED_REDIRECT",
         confidence: riskScore / 50 > 1 ? 0.99 : riskScore / 50,
         signals: [{ description: reasons.join(" ") }]
       }
@@ -1172,7 +1189,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           userEmail: userProfile.email,
           incidentId: session.sessionId,
           targetUrl: session.currentUrl || sender.tab?.url || "https://suspicious-site.com",
-          category: session.category || "BETTING_GAMBLING",
+          category: session.category || "UNAUTHORIZED_REDIRECT",
           userProfile: p,
           nationalIdDoc: p.nationalIdDoc,
           screenshot: screenshotDataUrl

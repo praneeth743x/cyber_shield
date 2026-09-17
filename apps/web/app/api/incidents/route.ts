@@ -86,8 +86,19 @@ export async function POST(req: NextRequest) {
 
     // Determine category and severity from session or detection engine
     const sessionCat = (session.category as string) || detectionResult.category;
-    let finalCategory = sessionCat === "UNKNOWN" || !sessionCat ? "ONLINE_SCAM" : sessionCat;
-    if (finalCategory === "BETTING_GAMBLING") finalCategory = "ILLEGAL_BETTING";
+    let rawCategory = sessionCat === "UNKNOWN" || !sessionCat ? "ONLINE_SCAM" : sessionCat;
+    
+    function toPrismaCategory(cat: string): any {
+      const upper = (cat || "").toUpperCase();
+      if (upper.includes("BETTING") || upper.includes("GAMBLING")) return "BETTING_GAMBLING";
+      if (upper.includes("PHISHING")) return "PHISHING";
+      if (upper.includes("MALWARE")) return "MALWARE";
+      if (upper.includes("FRAUD") || upper.includes("FINANCIAL")) return "FINANCIAL_FRAUD";
+      if (upper.includes("REDIRECT")) return "UNAUTHORIZED_REDIRECT";
+      if (upper.includes("INAPPROPRIATE") || upper.includes("ADULT")) return "INAPPROPRIATE_CONTENT";
+      return "ONLINE_SCAM";
+    }
+    const finalCategory = toPrismaCategory(rawCategory);
 
     let finalSeverity = detectionResult.preliminaryRisk || "MEDIUM";
     if (session.riskState === "HIGH_RISK" || session.riskState === "CONFIRMED_THREAT") {
@@ -197,14 +208,14 @@ export async function POST(req: NextRequest) {
                   const txt = gData.candidates?.[0]?.content?.parts?.[0]?.text;
                   if (txt) {
                     const parsedAi = JSON.parse(txt);
-                    let mappedCat = parsedAi.category || incident.category;
-                    if (mappedCat === "BETTING_GAMBLING") mappedCat = "ILLEGAL_BETTING";
+                    let rawAiCat = parsedAi.category || incident.category;
+                    const mappedCat = toPrismaCategory(rawAiCat);
                     await prisma.incident.update({
                       where: { id: incident.id },
                       data: {
                         aiAnalysisStatus: "COMPLETED",
                         aiReason: parsedAi.reason || "Gemini AI multimodal evaluation completed.",
-                        category: mappedCat as any,
+                        category: mappedCat,
                         severity: (parsedAi.severity && parsedAi.severity !== "SAFE" ? parsedAi.severity : incident.severity) as any,
                       }
                     });

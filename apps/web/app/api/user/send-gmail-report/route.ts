@@ -22,10 +22,19 @@ export async function POST(req: NextRequest) {
       redirectLineage
     } = body;
 
-    // Dynamically resolve category without defaulting to BETTING_GAMBLING
-    let rawCategory = category || "ONLINE_SCAM";
-    if (rawCategory === "BETTING_GAMBLING") rawCategory = "ILLEGAL_BETTING";
-    const selectedCategory = rawCategory;
+    // Dynamically resolve category for display and email
+    const selectedCategory = category || "ONLINE_SCAM";
+
+    function toPrismaCategory(cat: string): any {
+      const upper = (cat || "").toUpperCase();
+      if (upper.includes("BETTING") || upper.includes("GAMBLING")) return "BETTING_GAMBLING";
+      if (upper.includes("PHISHING")) return "PHISHING";
+      if (upper.includes("MALWARE")) return "MALWARE";
+      if (upper.includes("FRAUD") || upper.includes("FINANCIAL")) return "FINANCIAL_FRAUD";
+      if (upper.includes("REDIRECT")) return "UNAUTHORIZED_REDIRECT";
+      if (upper.includes("INAPPROPRIATE") || upper.includes("ADULT")) return "INAPPROPRIATE_CONTENT";
+      return "ONLINE_SCAM";
+    }
 
     // Find active portals for this category or all portals if none specifically mapped
     const activePortals = await prisma.reportingPortal.findMany({
@@ -78,6 +87,7 @@ export async function POST(req: NextRequest) {
         });
 
         let mappedCategory = selectedCategory;
+        const prismaCategory = toPrismaCategory(selectedCategory);
         
         if (!realIncident) {
           realIncident = await prisma.incident.create({
@@ -87,7 +97,7 @@ export async function POST(req: NextRequest) {
               domain,
               pageTitle: targetUrl,
               pageText: "",
-              category: mappedCategory as any,
+              category: prismaCategory,
               severity: "HIGH",
               confidence: 0.95,
               detectionReason: `Assisted incident report for ${mappedCategory} dispatched to National Cyber Crime Reporting Unit`,
@@ -182,14 +192,14 @@ export async function POST(req: NextRequest) {
                 const txt = gData.candidates?.[0]?.content?.parts?.[0]?.text;
                 if (txt) {
                   const parsedAi = JSON.parse(txt);
-                  let mappedCat = parsedAi.category || selectedCategory;
-                  if (mappedCat === "BETTING_GAMBLING") mappedCat = "ILLEGAL_BETTING";
+                  let rawAiCat = parsedAi.category || selectedCategory;
+                  const mappedCat = toPrismaCategory(rawAiCat);
                   await prisma.incident.update({
                     where: { id: realIncident.id },
                     data: {
                       aiAnalysisStatus: "COMPLETED",
-                      aiReason: parsedAi.reason || `Gemini Vision AI: Visual evaluation completed for ${mappedCat}.`,
-                      category: mappedCat as any,
+                      aiReason: parsedAi.reason || `Gemini Vision AI: Visual evaluation completed for ${rawAiCat}.`,
+                      category: mappedCat,
                       severity: (parsedAi.severity && parsedAi.severity !== "SAFE" ? parsedAi.severity : realIncident.severity) as any
                     }
                   });

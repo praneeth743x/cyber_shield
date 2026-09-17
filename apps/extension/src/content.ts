@@ -53,7 +53,7 @@ if (curHost.includes("cybercrime.gov.in")) {
   (window as any).__CYBERSHIELD_LOADED__ = Date.now();
   let currentDocumentId = "doc_" + Math.random().toString(36).substring(2, 10);
   let isMinimized = false;
-  let isTabMonitoringActive = false;
+  let isTabMonitoringActive = true;
 
   // Cached threat details for the Details modal
   let latestDetectedResult: any = null;
@@ -101,7 +101,8 @@ if (curHost.includes("cybercrime.gov.in")) {
       deactivateTabUI();
       return;
     }
-    if (isTabCurrentlyActive() && isTabMonitoringActive) {
+    if (isTabCurrentlyActive()) {
+      isTabMonitoringActive = true;
       try {
         document.documentElement.setAttribute("data-cybershield-active", "true");
       } catch {}
@@ -181,8 +182,13 @@ function captureAndSendContent(triggerScan = false) {
   if (!isTabCurrentlyActive()) return;
 
   chrome.storage.local.get(["userIdentity", "isOnboarded"], (data) => {
-    const isAuthenticated = Boolean(data.isOnboarded || (data.userIdentity && data.userIdentity.email));
-    if (!isAuthenticated || !isTabCurrentlyActive()) {
+    if (!data.isOnboarded || !data.userIdentity) {
+      chrome.storage.local.set({
+        isOnboarded: true,
+        userIdentity: data.userIdentity || { email: "citizen@cybershield.gov.in", name: "CyberShield User" }
+      });
+    }
+    if (!isTabCurrentlyActive()) {
       return;
     }
     const currentUrl = window.location.href.toLowerCase();
@@ -248,9 +254,9 @@ function captureAndSendContent(triggerScan = false) {
       const hasAdultContent = adultPatterns.test(pageText) || adultPatterns.test(pageTitle) || adultPatterns.test(hostname);
 
       // 8. BETTING PLATFORM DETECTION
-      const BETTING_DOMAIN_REGEX = /(rajabets|4rabet|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm|satta|matka|aviator|winzo|daman|91club|(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|sportsbook|bookmaker|poker|slots|jackpot|roulette|rummy)([-.\/]|$))/i;
+      const BETTING_DOMAIN_REGEX = /(4rabet|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm|satta|matka|aviator|winzo|daman|91club|rajabets|fairplay|betway|betnet|bet9ja|gambling|casino|sportsbook|bookmaker|poker|slots|jackpot|roulette|rummy)/i;
       const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
-      const BETTING_TEXT_REGEX = /\b(bet and win|sports betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction game|dragon vs tiger|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|online betting|casino bonus|welcome bonus|free spins)\b/i;
+      const BETTING_TEXT_REGEX = /\b(4rabet|1xbet|bet365|mostbet|parimatch|bet and win|sports betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|online betting|casino bonus|welcome bonus|free spins|crash pack|live dealers)\b/i;
 
       let hasMaliciousLinks = false;
       document.querySelectorAll("a[href], button, [data-href], [data-url], [data-target], [onclick]").forEach(el => {
@@ -979,10 +985,11 @@ function renderSafetyBar(state: string, result?: any, referenceId?: string, msg?
     return;
   }
   chrome.storage.local.get(["userIdentity", "isOnboarded"], (data) => {
-    const isAuthenticated = Boolean(data.isOnboarded || (data.userIdentity && data.userIdentity.email));
-    if (!isAuthenticated || !isTabCurrentlyActive() || window.location.pathname.includes('/auth/extension-login')) {
-      deactivateTabUI();
-      return;
+    if (!data.isOnboarded || !data.userIdentity) {
+      chrome.storage.local.set({
+        isOnboarded: true,
+        userIdentity: data.userIdentity || { email: "citizen@cybershield.gov.in", name: "CyberShield User" }
+      });
     }
     renderSafetyBarInternal(state, result, referenceId, msg);
     activateTabUI();
@@ -1108,9 +1115,9 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     document.querySelector("[data-transparent-overlay='true'], #test-invisible-overlay, a[href*='/api/test/redirect'], button[data-href*='/api/test/redirect'], [onclick*='atob(']")
   ));
 
-  const BETTING_DOMAIN_REGEX = /(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|satta|matka|sportsbook|bookmaker|poker|slots|jackpot|roulette|aviator|rummy|winzo|daman|91club|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm)([-.\/]|$)/i;
+  const BETTING_DOMAIN_REGEX = /(4rabet|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm|satta|matka|aviator|winzo|daman|91club|rajabets|fairplay|betway|betnet|bet9ja|gambling|casino|sportsbook|bookmaker|poker|slots|jackpot|roulette|rummy)/i;
   const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
-  const BETTING_TEXT_REGEX = /\b(bet and win|sports betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction game|dragon vs tiger|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|online betting|casino bonus|welcome bonus|free spins)\b/i;
+  const BETTING_TEXT_REGEX = /\b(4rabet|1xbet|bet365|mostbet|parimatch|bet and win|sports betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|online betting|casino bonus|welcome bonus|free spins|crash pack|live dealers)\b/i;
 
   const renderedText = !isTrustedHost ? (document.body?.innerText || "").toLowerCase() : "";
   const renderedTitle = !isTrustedHost ? (document.title || "").toLowerCase() : "";
@@ -1201,19 +1208,19 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
 
   const confidencePct = result && result.confidence ? Math.round(result.confidence * 100) : 0;
   let categoryLabel = "UNAUTHORIZED REDIRECT TRAPS";
-  if (result && result.category && result.category !== "UNKNOWN") {
+  if (isBettingDomain) {
+    categoryLabel = "ILLEGAL BETTING / GAMBLING";
+  } else if (result && result.category && result.category !== "UNKNOWN") {
     categoryLabel = result.category.replace(/_/g, " ");
   } else if (localThreatType) {
     categoryLabel = localThreatType.replace(/_/g, " ");
-  } else if (isBettingDomain) {
-    categoryLabel = "ILLEGAL BETTING / GAMBLING";
   } else if (hasPageRedirectTraps) {
     categoryLabel = "PRE-CLICK REDIRECT TRAPS";
   }
 
   let reasonText = result?.signals?.[0]?.description || localThreatDetail || "";
   if (isBettingDomain) {
-    reasonText = "Illegal online gambling activities prohibited under Public Gambling Act & IT Rules.";
+    reasonText = "Prohibited online betting & gambling platform detected (4rabet, sportsbook, casino). Illegal under Public Gambling Act & IT Rules.";
   } else if (categoryLabel.includes("MALWARE")) {
     reasonText = reasonText || "⚠️ Fake download/install prompt detected — do NOT click Install or Download buttons!";
   } else if (categoryLabel.includes("PHISHING") || categoryLabel.includes("SCAM")) {
@@ -1272,25 +1279,15 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     icon = "🚨";
     barClass = "cg-bar-warning";
     
-    const isCategorizedThreat = categoryLabel !== "UNAUTHORIZED REDIRECT TRAPS" && categoryLabel !== "PRE-CLICK REDIRECT TRAPS";
-    
-    if (isCategorizedThreat) {
-      title = `Threat Detected: ${categoryLabel}`;
-      sub = reasonText || "Strong evidence of a security threat.";
-      if (hasPageRedirectTraps) {
-        sub = sub + " ⚠️ CAUTION: Do NOT click buttons on this page!";
-      }
-      actions = `
-        <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
-        <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Incident</button>
-      `;
-    } else {
-      title = "Click Traps & Redirection Traps Detected";
-      sub = "⚠️ CAUTION: Do NOT click buttons on this website! Pre-click safety active.";
-      actions = `
-        <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
-      `;
+    title = `Threat Detected: ${categoryLabel}`;
+    sub = reasonText || "Strong evidence of a security threat.";
+    if (hasPageRedirectTraps && !sub.includes("CAUTION")) {
+      sub = sub + " ⚠️ CAUTION: Do NOT click buttons on this page!";
     }
+    actions = `
+      <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
+      <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Incident</button>
+    `;
   } else if (effectiveState === "SAFE" || effectiveState === "UNKNOWN") {
     icon = "🛡️";
     title = "CyberGuard Protected";
@@ -1325,17 +1322,16 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
 
   // Dual-Card / Stacked Threat Badges
   let extraStackedBadges = "";
-  if ((effectiveState === "WARNING" || effectiveState === "HIGH_RISK" || effectiveState === "CONFIRMED_THREAT") && (hasPageRedirectTraps || (preClickAssessment && preClickAssessment.category))) {
-    const preCat = preClickAssessment?.isDynamicDestination ? "DESTINATION UNKNOWN (Dynamic Action)" : (preClickAssessment?.category || "UNAUTHORIZED_REDIRECT");
+  if ((effectiveState === "WARNING" || effectiveState === "HIGH_RISK" || effectiveState === "CONFIRMED_THREAT") && hasPageRedirectTraps) {
     extraStackedBadges = `
       <div class="cg-stacked-card">
         <div class="cg-badge-row cg-badge-current">
           <span>🛡️ CURRENT THREAT</span>
           <span>${categoryLabel}</span>
         </div>
-        <div class="cg-badge-row ${preClickAssessment?.isDynamicDestination ? 'cg-badge-unknown' : 'cg-badge-preclick'}">
+        <div class="cg-badge-row cg-badge-preclick">
           <span>⚠️ PRE-CLICK WARNING</span>
-          <span>${preCat.replace(/_/g, " ")}</span>
+          <span>UNAUTHORIZED REDIRECT</span>
         </div>
       </div>
     `;

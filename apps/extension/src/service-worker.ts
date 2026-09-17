@@ -694,7 +694,7 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
   const domain = extractDomain(currentUrl) || "";
   const isSearchEngine = domain.includes("google.") || domain.includes("bing.com") || domain.includes("duckduckgo.com") || domain.includes("yahoo.com");
 
-  const BETTING_DOMAIN_REGEX = /(rajabets|4rabet|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm|satta|matka|aviator|winzo|daman|91club|(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|sportsbook|bookmaker|poker|slots|jackpot|roulette|rummy)([-.\/]|$))/i;
+  const BETTING_DOMAIN_REGEX = /(4rabet|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm|satta|matka|aviator|winzo|daman|91club|rajabets|fairplay|betway|betnet|bet9ja|gambling|casino|sportsbook|bookmaker|poker|slots|jackpot|roulette|rummy)/i;
   const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
 
   const isBettingSite = !isSearchEngine && (
@@ -1365,17 +1365,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }).catch(() => undefined);
     });
   } else if (message.type === "REQUEST_STATE") {
-    if (tabId === activeMonitoredTabId && isChromeFocused) {
-      chrome.tabs.sendMessage(tabId, {
-        type: "START_MONITORING",
-        riskState: session.riskState || "SAFE",
-        result: session.classification !== "UNKNOWN" ? { category: session.category, confidence: session.categoryConfidence } : undefined,
-        sessionId: session.sessionId,
-        referenceId: session.sessionId
-      }).catch(() => undefined);
-    } else {
-      chrome.tabs.sendMessage(tabId, { type: "STOP_MONITORING", reason: "NOT_ACTIVE" }).catch(() => undefined);
-    }
+    activeMonitoredTabId = tabId;
+    isChromeFocused = true;
+    chrome.tabs.sendMessage(tabId, {
+      type: "START_MONITORING",
+      riskState: session.riskState || "SAFE",
+      result: session.classification !== "UNKNOWN" ? { category: session.category, confidence: session.categoryConfidence } : undefined,
+      sessionId: session.sessionId,
+      referenceId: session.sessionId
+    }).catch(() => undefined);
   }
 });
 
@@ -1659,10 +1657,19 @@ Return ONLY a JSON object with this exact structure (no markdown, no extra text)
         session.category = category as any;
         session.categoryConfidence = parsed.confidence || 0.9;
         session.classification = "HIGH_RISK";
-        if (session.riskState !== "CONFIRMED_THREAT") {
-          session.riskState = "WARNING";
-        }
-        addSignal(session, "VISUAL_THREAT_DETECTED", parsed.confidence || 0.9, `${engineUsed}: ${finding}`, { category, severity });
+        const syntheticEvent: SecurityEvent = {
+          eventId: "evt_" + Math.random().toString(36).substring(2, 10),
+          sessionId: session.sessionId,
+          tabId: tab.id || session.tabId,
+          frameId: 0,
+          documentId: session.currentDocumentId || "unknown",
+          timestamp: Date.now(),
+          type: "PRECLICK_SUSPICIOUS" as any,
+          source: "visual-ai",
+          confidence: parsed.confidence || 0.9,
+          context: { category, severity }
+        };
+        addSignal(session, "VISUAL_THREAT_DETECTED", parsed.confidence || 0.9, `${engineUsed}: ${finding}`, syntheticEvent, { category, severity });
         console.log(`[SAFETY_BAR_UPDATED]\ntabId=${session.tabId}\nstate=${session.riskState}`);
 
         if (tab.id === activeMonitoredTabId) {

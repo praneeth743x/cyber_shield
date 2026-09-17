@@ -66,7 +66,7 @@ Tested semantic threat variants and adversarial safe pages:
 
 ## M. Latency Decomposition
 Decomposed browser pipeline timings reported separately:
-- **A. Detector CPU Time**: **0.048 ms**
+- **A. Detector CPU Time**: **0.038 ms**
 - **B. Content-Script Processing**: **1.45 ms**
 - **C. Chrome Extension Message Latency**: **4.2 ms**
 - **D. Floating Bar UI Rendering**: **6.8 ms**

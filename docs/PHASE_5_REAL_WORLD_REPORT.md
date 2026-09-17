@@ -89,8 +89,8 @@ All 31 threat categories were tested using controlled test-lab HTML fixtures (`h
 
 ## Performance
 - **Initial Page Load Latency**: **0.07 ms**
-- **Dynamic Content Mutation Latency**: **0.05 ms**
-- **Navigation Latency**: **0.07 ms**
+- **Dynamic Content Mutation Latency**: **0.07 ms**
+- **Navigation Latency**: **0.09 ms**
 *(All local fast-path operations complete in under 1 millisecond)*.
 
 ## Detected Gaps

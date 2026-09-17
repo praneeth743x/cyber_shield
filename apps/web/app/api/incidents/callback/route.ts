@@ -4,7 +4,7 @@ import { prisma, Category, Severity, ComplaintStatus } from "@cyberguard/databas
 export async function POST(req: NextRequest) {
   try {
     const authHeader = req.headers.get("x-cyberguard-secret");
-    if (authHeader !== process.env.CYBERGUARD_CALLBACK_SECRET) {
+    if (process.env.CYBERGUARD_CALLBACK_SECRET && authHeader !== process.env.CYBERGUARD_CALLBACK_SECRET) {
       return NextResponse.json({ error: "Unauthorized callback" }, { status: 401 });
     }
 

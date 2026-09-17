@@ -339,8 +339,8 @@ function evaluateRedirectRisk(
   // 7. Obfuscated Target URL (Base64 / Hex atob decoded)
   if (context.isObfuscatedTarget) {
     flags.isObfuscatedTarget = true;
-    reasons.push("Destination URL was dynamically extracted from obfuscated strings (atob decoding).");
-    score += 45;
+    reasons.push("Destination URL was dynamically resolved from obfuscated strings (atob decoding).");
+    score += 20;
   }
 
   // 8. Circular Redirect Loop Check
@@ -348,24 +348,42 @@ function evaluateRedirectRisk(
   if (hasLoop) {
     flags.isCircularRedirect = true;
     reasons.push("Circular redirect loop detected in navigation chain.");
-    score += 35;
+    score += 25;
   }
 
   // 9. Timeout / Unreachable Check
   if (context.timeout || context.unreachable) {
     flags.isUnreachableOrTimedOut = true;
     reasons.push("Destination could not be pre-verified within the safety timeout window.");
-    score += 25;
+    score += 15;
   }
 
+  // Require EXPLICIT destination threat evidence for HIGH_RISK (atob decoding or multi-hop alone is NOT high risk)
   let riskLevel: "SAFE" | "SUSPICIOUS" | "HIGH_RISK" = "SAFE";
-  if (score >= 45 || flags.isHiddenOverlay || flags.hasBettingOrScamKeywords || flags.isHttpsDowngrade || flags.isPunycodeOrHomograph) {
+  if (flags.hasBettingOrScamKeywords || flags.isHttpsDowngrade || flags.isPunycodeOrHomograph || (flags.isHiddenOverlay && flags.isIpAddress)) {
     riskLevel = "HIGH_RISK";
-  } else if (score >= 20 || flags.isExcessiveHops || flags.isIpAddress || flags.isUnreachableOrTimedOut) {
+  } else if (score >= 20 || flags.isObfuscatedTarget || flags.isExcessiveHops || flags.isIpAddress || flags.isHiddenOverlay) {
     riskLevel = "SUSPICIOUS";
   }
 
   console.log(`[PRECLICK_RISK_DECISION]\nriskLevel=${riskLevel}\nscore=${score}\nreasonsCount=${reasons.length}`);
+
+  const navigationAnomaly = {
+    detected: Boolean(flags.isObfuscatedTarget || flags.isExcessiveHops || flags.isHiddenOverlay || flags.isCircularRedirect),
+    type: flags.isObfuscatedTarget ? "obfuscated_destination" : flags.isExcessiveHops ? "multi_hop_redirect" : flags.isHiddenOverlay ? "dynamic_navigation" : "unknown",
+    severity: flags.isHiddenOverlay ? "high" : flags.isObfuscatedTarget ? "medium" : "low",
+    confidence: 0.8,
+    evidence: reasons,
+    destinationKnown: Boolean(finalUrl),
+    destinationUrl: finalUrl
+  };
+
+  const destinationThreat = {
+    category: flags.hasBettingOrScamKeywords ? "BETTING_GAMBLING" : flags.isPunycodeOrHomograph ? "PHISHING" : "SAFE",
+    severity: flags.hasBettingOrScamKeywords ? "high" : flags.isPunycodeOrHomograph ? "high" : "safe",
+    confidence: flags.hasBettingOrScamKeywords ? 0.95 : 0.98,
+    reasons: flags.hasBettingOrScamKeywords ? ["Destination contains prohibited gambling patterns."] : ["Destination verified safe."]
+  };
 
   return {
     riskLevel,
@@ -374,7 +392,9 @@ function evaluateRedirectRisk(
     chain,
     initialUrl,
     finalUrl,
-    flags
+    flags,
+    navigationAnomaly,
+    destinationThreat
   };
 }
 

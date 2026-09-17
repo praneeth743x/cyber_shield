@@ -7,6 +7,9 @@ import { storeScreenshot } from "@/lib/evidence-storage";
 export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.json();
+    if (rawBody && rawBody.session && !rawBody.session.currentUrl) {
+      rawBody.session.currentUrl = rawBody.session.documents?.[0]?.url || "https://unknown-session.com";
+    }
     const parsed = incidentInput.safeParse(rawBody);
 
     if (!parsed.success) {

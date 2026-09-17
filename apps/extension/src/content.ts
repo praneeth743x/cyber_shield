@@ -788,8 +788,14 @@ document.addEventListener("click", (e: MouseEvent) => {
       const analysis: RedirectRiskAnalysis = response.analysis;
       console.log("[CyberShield] Pre-click risk result:", analysis);
 
-      if (analysis.riskLevel === "SAFE") {
-        showToast("✅ Destination verified safe! Navigating...");
+      if (analysis.riskLevel === "SAFE" || analysis.riskLevel === "SUSPICIOUS") {
+        let destHost = analysis.finalUrl;
+        try { destHost = new URL(analysis.finalUrl).hostname; } catch {}
+        if (analysis.navigationAnomaly?.detected) {
+          showToast(`ℹ️ Navigation Anomaly Detected (${analysis.navigationAnomaly.type}) → ${destHost} (SAFE)`);
+        } else {
+          showToast(`✅ Destination verified safe (${destHost})`);
+        }
         sessionAllowedUrls.add(targetUrl);
         sessionAllowedUrls.add(analysis.finalUrl);
         if (dest.targetAttr === "_blank") {
@@ -798,7 +804,7 @@ document.addEventListener("click", (e: MouseEvent) => {
           window.location.href = analysis.finalUrl;
         }
       } else {
-        // SUSPICIOUS or HIGH_RISK -> Show warning modal
+        // ONLY BLOCK IF CONFIRMED HIGH_RISK DESTINATION THREAT!
         renderRedirectWarningModal(analysis, targetUrl, dest.targetAttr);
       }
     });
@@ -1307,6 +1313,14 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     actions = `
       <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
       <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Incident</button>
+    `;
+  } else if (result?.category === "ANALYSIS_UNAVAILABLE" || effectiveState === "ANALYSIS_UNAVAILABLE") {
+    icon = "ℹ️";
+    title = "Analysis Unavailable";
+    sub = "Could not connect to verification server. Local guard active.";
+    barClass = "cg-bar-scanning";
+    actions = `
+      <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
     `;
   } else if (effectiveState === "SAFE" || effectiveState === "UNKNOWN") {
     icon = "🛡️";

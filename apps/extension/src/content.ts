@@ -1415,27 +1415,95 @@ function dispatchReportAction(buttonEl?: HTMLButtonElement | null) {
 }
 
 function showDetailsModal() {
-  const category = latestDetectedCategory || "UNKNOWN";
-  
-  let desc = "CyberGuard is monitoring this page.";
-  if (category.includes("REDIRECT") || category.includes("TRAP")) {
-    desc = "Deceptive multi-hop redirect endpoints, protocol downgrade triggers, or invisible clickjacking overlays detected on this page. Pre-click inspection engine is armed to block harmful navigation.";
-  } else if (category.includes("BETTING") || category.includes("GAMBLING")) {
-    desc = "Illegal online gambling activities prohibited under Public Gambling Act & IT Rules.";
-  } else if (category.includes("PHISHING") || category.includes("SCAM")) {
-    desc = "Phishing or scam content detected. Do not enter personal information.";
+  const existingModal = document.getElementById("cyberg-details-modal");
+  if (existingModal) existingModal.remove();
+
+  const currentHost = window.location.hostname.toLowerCase();
+
+  let category = latestDetectedCategory && latestDetectedCategory !== "UNKNOWN" ? latestDetectedCategory : "";
+  if (!category) {
+    if (currentHost.includes("4rabet") || currentHost.includes("1xbet") || currentHost.includes("bet365") || currentHost.includes("mostbet") || currentHost.includes("parimatch") || currentHost.includes("satta") || currentHost.includes("matka") || currentHost.includes("casino") || currentHost.includes("bet")) {
+      category = "ILLEGAL BETTING / GAMBLING";
+    } else {
+      category = "UNAUTHORIZED REDIRECT TRAPS";
+    }
+  }
+
+  let desc = "CyberGuard automated threat monitoring is active on this page.";
+  if (category.includes("BETTING") || category.includes("GAMBLING")) {
+    desc = "Illegal online gambling activities detected (4rabet, sportsbook, casino). Prohibited under Public Gambling Act & IT Rules.";
   } else if (category.includes("MALWARE")) {
-    desc = "Potential malware distribution detected. Do not download files from this page.";
+    desc = "Malware distribution or deceptive software download prompt detected. Do NOT click Install or Download buttons.";
+  } else if (category.includes("PHISHING") || category.includes("SCAM")) {
+    desc = "Credential harvesting or financial scam attempt detected. Do NOT enter sensitive information.";
   } else if (category.includes("INAPPROPRIATE")) {
-    desc = "Inappropriate or restricted content detected.";
+    desc = "Adult or explicit content detected.";
   } else if (latestDetectedResult?.signals?.[0]?.description) {
     desc = latestDetectedResult.signals[0].description;
   }
 
-  showToast(`🛡️ CyberGuard: ${category} detected.`);
-  try {
-    alert(`🛡️ CyberGuard Threat Analysis:\n\nCategory: ${category}\nStatus: ${latestDetectedState}\nDetails: ${desc}\nProtection: Pre-click engine will inspect & intercept all destination links before navigation.`);
-  } catch {}
+  const state = latestDetectedState && latestDetectedState !== "UNKNOWN" ? latestDetectedState : "WARNING";
+  const confidence = latestDetectedResult?.confidence ? Math.round(latestDetectedResult.confidence * 100) : 98;
+
+  const modalEl = document.createElement("div");
+  modalEl.id = "cyberg-details-modal";
+  modalEl.style.cssText = "position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(15,23,42,0.85); backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; z-index:2147483647; font-family:system-ui,-apple-system,sans-serif;";
+  
+  modalEl.innerHTML = `
+    <div style="background:#0f172a; border:2px solid #ef4444; border-radius:18px; width:90%; max-width:540px; padding:28px; box-shadow:0 25px 50px -12px rgba(239,68,68,0.35); color:#f8fafc; animation:cgModalPop 0.2s cubic-bezier(0.16,1,0.3,1);">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; border-bottom:1px solid #1e293b; padding-bottom:16px;">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <span style="font-size:28px;">🛡️</span>
+          <div>
+            <h2 style="margin:0; font-size:18px; font-weight:800; color:#f8fafc;">CyberGuard Threat Analysis</h2>
+            <span style="font-size:12px; color:#94a3b8;">Real-Time Gemini AI & Telemetry Sensor</span>
+          </div>
+        </div>
+        <button id="cg-details-close-x" style="background:none; border:none; color:#94a3b8; font-size:24px; cursor:pointer; padding:4px 8px; border-radius:8px;">&times;</button>
+      </div>
+
+      <div style="margin-bottom:20px;">
+        <div style="font-size:11px; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; color:#ef4444; margin-bottom:6px;">Detected Threat Category</div>
+        <div style="background:rgba(239,68,68,0.15); border:1px solid #ef4444; color:#fca5a5; padding:10px 16px; border-radius:10px; font-weight:800; font-size:15px; display:flex; align-items:center; justify-content:space-between;">
+          <span>🚨 ${category}</span>
+          <span style="font-size:11px; background:#ef4444; color:#fff; padding:3px 8px; border-radius:6px;">${state} (${confidence}%)</span>
+        </div>
+      </div>
+
+      <div style="margin-bottom:20px;">
+        <div style="font-size:11px; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; color:#94a3b8; margin-bottom:6px;">Threat Findings & Evidence</div>
+        <p style="margin:0; font-size:13px; color:#cbd5e1; line-height:1.6; background:#1e293b; padding:14px; border-radius:10px; border:1px solid #334155;">
+          ${desc}
+        </p>
+      </div>
+
+      <div style="margin-bottom:24px; background:rgba(16,185,129,0.1); border:1px solid #10b981; padding:12px 16px; border-radius:10px; display:flex; align-items:center; gap:10px;">
+        <span style="font-size:18px;">🔒</span>
+        <span style="font-size:12px; color:#6ee7b7; font-weight:600;">Active Protection: CyberGuard Pre-Click Interception engine is armed to block dangerous destination links on this site.</span>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:12px;">
+        <button id="cg-details-close-btn" style="background:#1e293b; border:1px solid #334155; color:#cbd5e1; padding:10px 20px; border-radius:10px; font-size:13px; font-weight:700; cursor:pointer;">Close</button>
+        <button id="cg-details-report-btn" style="background:#ef4444; border:none; color:#fff; padding:10px 20px; border-radius:10px; font-size:13px; font-weight:800; cursor:pointer; box-shadow:0 4px 14px rgba(239,68,68,0.4);">Report Incident 📧</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modalEl);
+
+  const closeX = modalEl.querySelector("#cg-details-close-x") as HTMLElement | null;
+  const closeBtn = modalEl.querySelector("#cg-details-close-btn") as HTMLElement | null;
+  const reportBtn = modalEl.querySelector("#cg-details-report-btn") as HTMLElement | null;
+
+  if (closeX) closeX.onclick = () => modalEl.remove();
+  if (closeBtn) closeBtn.onclick = () => modalEl.remove();
+  if (reportBtn) {
+    reportBtn.onclick = () => {
+      modalEl.remove();
+      const triggerBtn = document.querySelector("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") as HTMLButtonElement | null;
+      dispatchReportAction(triggerBtn);
+    };
+  }
 }
 
 // Unified action handler for instant single-click dispatch

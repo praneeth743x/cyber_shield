@@ -688,7 +688,7 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
   const domain = extractDomain(currentUrl) || "";
   const isSearchEngine = domain.includes("google.") || domain.includes("bing.com") || domain.includes("duckduckgo.com") || domain.includes("yahoo.com");
 
-  const BETTING_DOMAIN_REGEX = /(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|satta|matka|sportsbook|bookmaker|poker|slots|jackpot|roulette|aviator|rummy|winzo|daman|91club|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm)([-.\/]|$)/i;
+  const BETTING_DOMAIN_REGEX = /(rajabets|4rabet|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm|satta|matka|aviator|winzo|daman|91club|(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|sportsbook|bookmaker|poker|slots|jackpot|roulette|rummy)([-.\/]|$))/i;
   const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
 
   const isBettingSite = !isSearchEngine && (
@@ -784,35 +784,28 @@ function calculateSessionRisk(session: SecuritySession) {
   const hasAdultContent = signals.some(s => s.type === "ADULT_CONTENT_DETECTED");
   const hasSuspiciousContent = signals.some(s => s.type === "SUSPICIOUS_CONTENT_DETECTED");
 
-  let contentSeverity = "SAFE";
-
   if (hasMalware) {
-    contentSeverity = "HIGH";
+    state = "WARNING";
     if (!session.category) session.category = "MALWARE_DISTRIBUTION" as any;
     reasons.push("Malware/trojan distribution detected — fake install/download prompt.");
   } else if (hasPhishing) {
-    contentSeverity = "HIGH";
+    state = "WARNING";
     if (!session.category) session.category = "PHISHING_SCAM" as any;
     reasons.push("Phishing or credential theft attempt detected.");
   } else if (hasAdultContent) {
-    contentSeverity = "HIGH";
+    state = "WARNING";
     if (!session.category) session.category = "INAPPROPRIATE_CONTENT" as any;
     reasons.push("Adult/explicit content detected.");
   } else if (hasSuspiciousContent) {
-    contentSeverity = "MEDIUM";
+    state = "SUSPICIOUS";
     if (!session.category) session.category = "SUSPICIOUS_CONTENT" as any;
     reasons.push("Suspicious content detected on this page.");
   }
   
   if (hasBetting) {
-    contentSeverity = "HIGH";
+    state = "WARNING";
     session.category = "BETTING_GAMBLING" as any;
     reasons.push("Illegal betting/gambling platform detected.");
-  }
-
-  if (contentSeverity !== "SAFE") {
-      state = evaluateEvidenceFusion(session, contentSeverity) as any;
-      if (state === "SAFE") state = "UNKNOWN"; // Allow purely technical checks to process
   } else if (hasMultipleRedirects && state === "UNKNOWN") {
     state = "WARNING";
     session.category = "UNAUTHORIZED_REDIRECT" as any;
@@ -1378,49 +1371,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 
 
-function isTrustedDomain(domain: string): boolean {
-  if (!domain) return false;
-  const trusted = [
-    "youtube.com", "google.", "gmail.", "bing.com", "duckduckgo.com", "yahoo.com",
-    "github.com", "microsoft.", "apple.com", "amazon.", "reddit.com", "wikipedia.org",
-    "facebook.com", "instagram.com", "twitter.com", "x.com", "linkedin.com", "netflix.com",
-    "spotify.com", "twitch.tv", "discord.com", "cybercrime.gov.in"
-  ];
-  return trusted.some(t => domain.includes(t)) || domain.endsWith(".gov") || domain.endsWith(".edu") || domain.endsWith(".mil");
-}
-
-function evaluateEvidenceFusion(session: SecuritySession, contentSeverity: string): string {
-  const currentRisk = session.riskState;
-  if (currentRisk === "WARNING" || currentRisk === "CONFIRMED_THREAT" || currentRisk === "HIGH_RISK") return currentRisk;
-  
-  if (contentSeverity !== "CRITICAL" && contentSeverity !== "HIGH") {
-      return (currentRisk === "SCANNING" || currentRisk === "UNKNOWN") ? "SAFE" : currentRisk;
-  }
-
-  const domain = extractDomain(session.currentUrl) || "";
-  
-  // Rule: Content on a highly trusted domain (like YouTube) is treated as discussion/video/ads.
-  // It is a contextual signal, not a verdict.
-  if (isTrustedDomain(domain)) {
-      return "SAFE";
-  }
-  
-  const technicalSignals = session.threatSignals.filter(s => 
-      s.type === "MULTIPLE_REDIRECTS" || 
-      s.type === "SUSPICIOUS_TLD" || 
-      s.type === "OBFUSCATED_URL" || 
-      s.type === "INVISIBLE_OVERLAY" || 
-      s.type === "UNEXPECTED_NAVIGATION" || 
-      s.type === "AUTOMATIC_DOWNLOAD"
-  );
-  
-  if (technicalSignals.length > 0) {
-      return "WARNING";
-  }
-  
-  return "SUSPICIOUS";
-}
-
 function pollForAIResult(session: SecuritySession, incidentId: string, tabId: number) {
   const POLLING_INTERVAL = 3000;
   const MAX_POLLS = 15; // 45 seconds
@@ -1441,7 +1391,18 @@ function pollForAIResult(session: SecuritySession, incidentId: string, tabId: nu
       if (data.aiAnalysisStatus === "COMPLETED") {
         clearInterval(interval);
         
-        let finalRisk = evaluateEvidenceFusion(session, data.severity);
+        // 2. ENFORCE EVIDENCE FUSION: AI is supporting evidence. Do not let AI erase Fast Path signals.
+        let finalRisk = session.riskState;
+        if (data.severity === "CRITICAL" || data.severity === "HIGH") {
+           // AI can escalate
+           finalRisk = "WARNING";
+        } else if (data.severity === "LOW" || data.severity === "MEDIUM") {
+           // AI did not find a threat. Only downgrade to SAFE if we had no prior Fast Path risk.
+           if (session.riskState === "SCANNING" || session.riskState === "UNKNOWN") {
+               finalRisk = "SAFE";
+           }
+           // Otherwise, retain the existing HIGH_RISK or SUSPICIOUS state.
+        }
         
         const currentRisk = session.riskState as string;
         if (
@@ -1450,7 +1411,7 @@ function pollForAIResult(session: SecuritySession, incidentId: string, tabId: nu
           currentRisk !== "REPORT_SUCCESS" &&
           currentRisk !== "REPORT_DRAFTING"
         ) {
-          session.riskState = finalRisk as any;
+          session.riskState = finalRisk;
           if (tabId === activeMonitoredTabId) {
             chrome.tabs.sendMessage(tabId, {
               type: "STATE_UPDATE",
@@ -1534,14 +1495,6 @@ async function runLlavaAnalysis(
   screenshotDataUrl: string
 ): Promise<void> {
   if (!tab.id || tab.id !== activeMonitoredTabId || !isChromeFocused) {
-    return;
-  }
-
-  const domain = extractDomain(session.currentUrl || tab.url) || "";
-  const isSearchEngine = domain.includes("google.") || domain.includes("bing.com") || domain.includes("duckduckgo.com") || domain.includes("yahoo.com");
-  
-  if (isSearchEngine) {
-    console.log(`[CG-TRACE][SEARCH_ENGINE_BYPASS] AI analysis bypassed for search engine: ${domain}`);
     return;
   }
 
@@ -1690,16 +1643,10 @@ Return ONLY a JSON object with this exact structure (no markdown, no extra text)
       if (parsed.isThreat || severity === "CRITICAL" || severity === "HIGH") {
         session.category = category as any;
         session.categoryConfidence = parsed.confidence || 0.9;
-        
-        const finalRisk = evaluateEvidenceFusion(session, severity);
-        session.riskState = finalRisk as any;
-        
-        if (finalRisk === "WARNING") {
-          session.classification = "HIGH_RISK";
-        } else if (finalRisk === "SUSPICIOUS") {
-          session.classification = "SUSPICIOUS";
+        session.classification = "HIGH_RISK";
+        if (session.riskState !== "CONFIRMED_THREAT") {
+          session.riskState = "WARNING";
         }
-
         console.log(`[SAFETY_BAR_UPDATED]\ntabId=${session.tabId}\nstate=${session.riskState}`);
 
         if (tab.id === activeMonitoredTabId) {
@@ -1754,14 +1701,6 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
     return;
   }
 
-  const domain = extractDomain(session.currentUrl || tab.url) || "";
-  const isSearchEngine = domain.includes("google.") || domain.includes("bing.com") || domain.includes("duckduckgo.com") || domain.includes("yahoo.com");
-  
-  if (isSearchEngine && !forceReport) {
-    console.log(`[CG-TRACE][SEARCH_ENGINE_BYPASS] Threat scanning bypassed for search engine: ${domain}`);
-    return;
-  }
-
   const storageData = await new Promise((resolve) => chrome.storage.local.get(["userIdentity", "isOnboarded", "scannedCount"], resolve));
   const userToken = (storageData as any).userIdentity || null;
   const isOnboarded = (storageData as any).isOnboarded || false;
@@ -1787,6 +1726,7 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
   }
 
   // Rate limit cloud API calls per domain
+  const domain = extractDomain(session.currentUrl || tab.url);
   if (!forceReport && domain && domainAnalysisCache.has(domain)) {
     console.log(`[CG-TRACE][CACHE_HIT] Domain ${domain} already analyzed this session. Skipping remote API.`);
     return;

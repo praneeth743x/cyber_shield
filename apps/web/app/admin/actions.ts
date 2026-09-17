@@ -35,17 +35,15 @@ export async function fetchAdminData(token: string, dateStr?: string, activeFilt
     incidentFilter = { ...incidentFilter, ...dateFilter };
   }
 
-  const [allDetectedCount, highRiskCount, reportedCount, preClickCount, incData, compData, portalData, userData, auditData] = await Promise.all([
-    prisma.incident.count({ where: dateFilter }),
-    prisma.incident.count({ where: { severity: { in: ["HIGH", "CRITICAL"] }, ...dateFilter } }),
-    prisma.incident.count({ where: { status: "REPORTED", ...dateFilter } }),
-    prisma.incident.count({ where: { category: "UNAUTHORIZED_REDIRECT", ...dateFilter } }),
-    prisma.incident.findMany({ where: incidentFilter, take: 50, orderBy: { createdAt: "desc" }, include: { complaints: true, evidence: true, user: true, audits: true } }),
-    prisma.complaint.findMany({ where: { ...dateFilter }, include: { portal: true, incident: true } }),
-    prisma.reportingPortal.findMany({ include: { complaints: true } }),
-    prisma.user.findMany({ take: 20, include: { incidents: true } }),
-    prisma.auditEvent.findMany({ where: { ...dateFilter }, take: 20, orderBy: { createdAt: "desc" } })
-  ]);
+  const allDetectedCount = await prisma.incident.count({ where: dateFilter });
+  const highRiskCount = await prisma.incident.count({ where: { severity: { in: ["HIGH", "CRITICAL"] }, ...dateFilter } });
+  const reportedCount = await prisma.incident.count({ where: { status: "REPORTED", ...dateFilter } });
+  const preClickCount = await prisma.incident.count({ where: { category: "UNAUTHORIZED_REDIRECT", ...dateFilter } });
+  const incData = await prisma.incident.findMany({ where: incidentFilter, take: 50, orderBy: { createdAt: "desc" }, include: { complaints: true, evidence: true, user: true, audits: true } });
+  const compData = await prisma.complaint.findMany({ where: { ...dateFilter }, include: { portal: true, incident: true } });
+  const portalData = await prisma.reportingPortal.findMany({ include: { complaints: true } });
+  const userData = await prisma.user.findMany({ take: 20, include: { incidents: true } });
+  const auditData = await prisma.auditEvent.findMany({ where: { ...dateFilter }, take: 20, orderBy: { createdAt: "desc" } });
 
   return {
     totalIncidents: allDetectedCount,

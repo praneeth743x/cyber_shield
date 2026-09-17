@@ -104,37 +104,43 @@
     },
     {
       "parameters": {
+        "mode": "rules",
         "dataType": "string",
         "value1": "={{$json.decision.finalCategory}}",
         "rules": {
           "rules": [
             {
               "operation": "contains",
-              "value2": "PHISHING"
+              "value2": "PHISHING",
+              "output": 0
             },
             {
               "operation": "contains",
-              "value2": "FRAUD"
+              "value2": "FRAUD",
+              "output": 1
             },
             {
               "operation": "contains",
-              "value2": "PIRACY"
+              "value2": "PIRACY",
+              "output": 2
             },
             {
               "operation": "contains",
-              "value2": "BETTING"
+              "value2": "BETTING",
+              "output": 3
             },
             {
               "operation": "contains",
-              "value2": "MALWARE"
+              "value2": "MALWARE",
+              "output": 4
             }
           ]
         },
-        "fallbackOutput": "extra"
+        "fallbackOutput": 5
       },
       "name": "Category Router (All Categories)",
       "type": "n8n-nodes-base.switch",
-      "typeVersion": 3,
+      "typeVersion": 1,
       "position": [1300, 300]
     },
     {

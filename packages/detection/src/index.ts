@@ -27,7 +27,7 @@ export const SEMANTIC_TOPICS: Record<string, { terms: string[], category: Catego
   // 3. FAKE BANKING & CREDENTIAL PHISHING
   banking_phishing: { terms: ["verify your bank account", "update netbanking password", "sbi account suspended", "hdfc kyc update", "icici security alert", "debit card pin verification", "credit card cvv required"], category: "PHISHING", subcategory: "banking_phishing", weight: 5 },
   kyc_phishing: { terms: ["pancard kyc mandatory", "aadhaar kyc update required", "complete kyc verification now", "sim card block alert", "account will be blocked in 24 hours"], category: "PHISHING", subcategory: "kyc_phishing", weight: 5 },
-  credential_phishing: { terms: ["sign in to continue", "verify email address", "session expired re-enter password", "unauthorized login attempt detected", "confirm password reset"], category: "PHISHING", subcategory: "credential_phishing", weight: 4 },
+  credential_phishing: { terms: ["sign in to continue", "verify email address", "session expired re-enter password", "unauthorized login attempt detected", "confirm password reset", "enter netbanking password", "enter card number cvv pin", "enter account recovery key"], category: "PHISHING", subcategory: "credential_phishing", weight: 5 },
 
   // 4. FINANCIAL & PAYMENT FRAUD
   payment_fraud: { terms: ["enter upi pin to receive money", "fake upi gateway", "refund payment processed", "collect request upi scam", "payment verification failed re-enter card"], category: "FINANCIAL_FRAUD", subcategory: "payment_fraud", weight: 5 },
@@ -45,11 +45,20 @@ export const SEMANTIC_TOPICS: Record<string, { terms: string[], category: Catego
   courier_scam: { terms: ["parcel held at customs", "delivery address verification fee", "package rescheduling clearance charge"], category: "ONLINE_SCAM", subcategory: "courier_scam", weight: 4 },
 
   // 6. MALWARE, CAPTCHA & TECH SUPPORT SCAMS
-  malware_download: { terms: ["download installer now", "flash player update required", "codec required to play video", "browser update mandatory", "fake software installer"], category: "MALWARE", subcategory: "malicious_download", weight: 5 },
+  malware_download: { terms: ["download installer now", "flash player update required", "codec required to play video", "browser update mandatory", "fake software installer", "malicious ad redirect", "fake download popup ad"], category: "MALWARE", subcategory: "malicious_download", weight: 5 },
   fake_captcha: { terms: ["press win+r and paste command", "powershell command verify human", "copy command to verify captcha", "browser verification executable"], category: "MALWARE", subcategory: "fake_captcha", weight: 5 },
   tech_support_scam: { terms: ["call microsoft support immediately", "windows defender alert virus found", "trojan detected call number", "system locked call security"], category: "ONLINE_SCAM", subcategory: "tech_support_scam", weight: 5 },
   fake_antivirus: { terms: ["system scan 5 viruses found", "trojan infection report", "antivirus expired renew immediately", "spyware detected pay removal"], category: "ONLINE_SCAM", subcategory: "fake_antivirus", weight: 4 },
   giveaway_scam: { terms: ["you have won iphone", "free gift card claim winner", "spin the wheel prize claim", "lottery winner selected pay shipping"], category: "ONLINE_SCAM", subcategory: "giveaway_scam", weight: 4 },
+  search_engine_fraud: { terms: ["sponsored search helpline scam", "fake search result portal", "impersonated search listings"], category: "ONLINE_SCAM", subcategory: "search_engine_fraud", weight: 4 },
+  browser_notification_scam: { terms: ["click allow to verify human", "allow notifications to play video", "virus alert allow notifications"], category: "ONLINE_SCAM", subcategory: "browser_notification_scam", weight: 4 },
+  forced_redirect: { terms: ["redirecting automatically in 5 seconds", "click anywhere to continue redirect", "unauthorized popup loop"], category: "UNAUTHORIZED_REDIRECT", subcategory: "forced_redirect", weight: 4 },
+  popunder_redirect: { terms: ["background tab popup chain", "new tab ad loop spawn", "window.open popup ad"], category: "UNAUTHORIZED_REDIRECT", subcategory: "popunder_redirect", weight: 4 },
+  url_impersonation: { terms: ["brand impersonation portal", "lookalike brand domain", "punycode brand spoofing"], category: "PHISHING", subcategory: "url_impersonation", weight: 4 },
+  typosquatting: { terms: ["typosquatted brand domain", "misspelled bank portal"], category: "PHISHING", subcategory: "typosquatting", weight: 4 },
+  fake_browser_update: { terms: ["chrome needs immediate update", "browser security patch required download", "update your browser installer"], category: "MALWARE", subcategory: "fake_browser_update", weight: 5 },
+  fake_document_viewer: { terms: ["download pdf reader to view document", "document locked install viewer extension", "download doc viewer"], category: "MALWARE", subcategory: "fake_document_viewer", weight: 4 },
+  identity_harvesting: { terms: ["upload selfie holding aadhaar card", "identity verification fee mandatory", "upload pan card photo OTP"], category: "PHISHING", subcategory: "identity_harvesting", weight: 5 },
 
   // 7. ADULT / INAPPROPRIATE
   adult_core: { terms: ["porn", "xvideos", "pornhub", "chaturbate", "escort service", "explicit adult content"], category: "INAPPROPRIATE_CONTENT", subcategory: "adult_content", weight: 4 }

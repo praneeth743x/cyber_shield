@@ -94,7 +94,7 @@ function ExtensionLoginContent() {
       setEmail(decoded.email || ""); // Locked Google verified email
 
       // Sync user with backend
-      await fetch("/api/user/auth", {
+      const authRes = await fetch("/api/user/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -104,8 +104,74 @@ function ExtensionLoginContent() {
           image: decoded.picture
         })
       });
+      const authData = await authRes.json();
 
-      // Move to Step 2: Citizen Profile Setup on the WEB PAGE
+      // Check if existing user already has a complete profile
+      let existingProfile = null;
+      try {
+        const profRes = await fetch(`/api/user/profile?email=${encodeURIComponent(decoded.email)}`);
+        const profData = await profRes.json();
+        if (profData.success && profData.profile && profData.profile.isOnboarded) {
+          existingProfile = profData.profile;
+        }
+      } catch {}
+
+      if (existingProfile && existingProfile.fullName && existingProfile.mobileNumber && existingProfile.stateUT) {
+        // User is existing and profile is complete! Fast-track directly to SUCCESS
+        setStatus("Existing verified citizen profile loaded! Activating protection...");
+        const fullProfilePayload = {
+          title: "Mr.",
+          fullName: existingProfile.fullName,
+          mobileNumber: existingProfile.mobileNumber,
+          email: existingProfile.email || decoded.email,
+          stateUT: existingProfile.stateUT,
+          country: "India",
+          victimRelation: "Self",
+          isOnboarded: true
+        };
+
+        if (extId) {
+          await fetch("/api/user/extension-session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              extId,
+              user: googleUser,
+              profile: fullProfilePayload
+            })
+          });
+
+          const w = window as any;
+          if (w.chrome && w.chrome.runtime && w.chrome.runtime.sendMessage) {
+            w.chrome.runtime.sendMessage(
+              extId,
+              {
+                type: "ONBOARDING_COMPLETE",
+                user: googleUser,
+                profile: fullProfilePayload,
+                isOnboarded: true,
+                isGmailAuthorized: true
+              },
+              () => {}
+            );
+          }
+        }
+
+        setStep("SUCCESS");
+        setStatus("Existing Profile Verified! CyberGuard Protection Activated! Closing window...");
+        setTimeout(() => {
+          window.close();
+        }, 1500);
+        return;
+      }
+
+      // Existing user with partial profile: pre-populate fields
+      if (authData.success && authData.user) {
+        if (authData.user.mobileNumber) setMobileNumber(authData.user.mobileNumber);
+        if (authData.user.stateUT) setStateUT(authData.user.stateUT);
+      }
+
+      // Move to Step 2: Citizen Profile Setup for new / incomplete users
       setStep("PROFILE_SETUP");
       setStatus("Google Authentication Verified! Please complete your Citizen Reporting Profile below.");
     } catch (err: any) {

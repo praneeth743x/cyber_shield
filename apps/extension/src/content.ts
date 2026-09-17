@@ -147,6 +147,40 @@ if (curHost.includes("cybercrime.gov.in")) {
     pauseMonitoring();
   });
 
+  // SPA in-page navigation tracking (ChatGPT, YouTube, Next.js, etc.)
+  let lastObservedUrl = window.location.href;
+  function handleSpaNavigation() {
+    if (window.location.href !== lastObservedUrl) {
+      lastObservedUrl = window.location.href;
+      console.log("[CyberGuard] SPA navigation detected:", lastObservedUrl);
+      scheduleHydrationScans();
+      captureAndSendContent(true);
+      chrome.runtime.sendMessage({
+        type: "SPA_NAVIGATION",
+        url: window.location.href,
+        title: document.title
+      }).catch(() => {});
+    }
+  }
+
+  window.addEventListener("popstate", handleSpaNavigation);
+  window.addEventListener("hashchange", handleSpaNavigation);
+
+  try {
+    const originalPushState = history.pushState;
+    history.pushState = function(...args) {
+      const res = originalPushState.apply(this, args);
+      setTimeout(handleSpaNavigation, 0);
+      return res;
+    };
+    const originalReplaceState = history.replaceState;
+    history.replaceState = function(...args) {
+      const res = originalReplaceState.apply(this, args);
+      setTimeout(handleSpaNavigation, 0);
+      return res;
+    };
+  } catch {}
+
 function sanitizeSensitiveText(text: string): string {
   if (!text) return "";
   return text
@@ -908,23 +942,51 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
      showToast(message.message);
      sendResponse({ success: true });
      return true;
+  } else if (message.type === "AUTH_REQUIRED") {
+      isTabMonitoringActive = false;
+      renderSafetyBarInternal("AUTH_REQUIRED", undefined, undefined, message);
+      activateTabUI();
+      sendResponse({ success: true });
+      return true;
+  } else if (message.type === "ANALYSIS_STATUS") {
+      if (isTabMonitoringActive) {
+        const hasLocalThreat = latestDetectedState === "WARNING" || 
+          latestDetectedState === "CONFIRMED_THREAT" || 
+          latestDetectedState === "HIGH_RISK" || 
+          (latestDetectedCategory && latestDetectedCategory !== "UNKNOWN" && latestDetectedCategory !== "ANALYSIS_UNAVAILABLE");
+
+        if (!hasLocalThreat) {
+          renderSafetyBarInternal(message.status || "BACKEND_UNAVAILABLE", undefined, undefined, message);
+        }
+      }
+      sendResponse({ success: true });
+      return true;
   } else if (message.type === "RESULT") {
-     if (!isTabCurrentlyActive() || !isTabMonitoringActive) {
-       deactivateTabUI();
-       return;
-     }
-     if (message.sessionId) latestSessionId = message.sessionId;
-     
-     // Auto-maximize if it's a threat
-     if (message.riskState && message.riskState !== "SAFE" && message.riskState !== "SCANNING" && message.riskState !== "UNKNOWN") {
-       isMinimized = false; 
-     }
-     
-     renderSafetyBar(message.riskState, message.result, message.reference);
+      if (!isTabCurrentlyActive() || !isTabMonitoringActive) {
+        deactivateTabUI();
+        return;
+      }
+      if (message.sessionId) latestSessionId = message.sessionId;
+      
+      // Auto-maximize if it's a threat
+      if (message.riskState && message.riskState !== "SAFE" && message.riskState !== "SCANNING" && message.riskState !== "UNKNOWN") {
+        isMinimized = false; 
+      }
+      
+      renderSafetyBar(message.riskState, message.result, message.reference);
   } else if (message.type === "ERROR") {
       if (isTabMonitoringActive) {
-        renderSafetyBar("ANALYSIS_UNAVAILABLE", { category: "ANALYSIS_UNAVAILABLE", confidence: 0, signals: [{description: "Analysis Unavailable: " + (message.error || "Server connection failed")}] });
+        const hasLocalThreat = latestDetectedState === "WARNING" || 
+          latestDetectedState === "CONFIRMED_THREAT" || 
+          latestDetectedState === "HIGH_RISK" || 
+          (latestDetectedCategory && latestDetectedCategory !== "UNKNOWN" && latestDetectedCategory !== "ANALYSIS_UNAVAILABLE");
+
+        if (!hasLocalThreat) {
+          renderSafetyBarInternal("BACKEND_UNAVAILABLE", { category: "UNKNOWN", confidence: 0, signals: [{description: message.error || "Server connection error"}] }, undefined, message);
+        }
       }
+      sendResponse({ success: true });
+      return true;
    } else if (message.type === "DEBUG_TRACE") {
     latestTraces.push(message);
     if (latestTraces.length > 5) latestTraces.shift();
@@ -1132,10 +1194,8 @@ function applySavedPosition(container: HTMLElement) {
 
 function setupShadowDraggable(container: HTMLElement) {
   let isDragging = false;
-  let startX = 0;
-  let startY = 0;
-  let initialLeft = 0;
-  let initialTop = 0;
+  let dragOffsetX = 0;
+  let dragOffsetY = 0;
 
   const onPointerDown = (e: MouseEvent | PointerEvent) => {
     if ((e.target as HTMLElement).closest("button, input, a, [role='button']")) return;
@@ -1143,10 +1203,8 @@ function setupShadowDraggable(container: HTMLElement) {
     isDragging = true;
 
     const rect = container.getBoundingClientRect();
-    startX = e.clientX;
-    startY = e.clientY;
-    initialLeft = rect.left;
-    initialTop = rect.top;
+    dragOffsetX = e.clientX - rect.left;
+    dragOffsetY = e.clientY - rect.top;
 
     container.style.transition = "none";
     container.style.cursor = "grabbing";
@@ -1156,14 +1214,14 @@ function setupShadowDraggable(container: HTMLElement) {
     if (!isDragging) return;
     e.stopPropagation();
 
-    const dx = e.clientX - startX;
-    const dy = e.clientY - startY;
+    const barWidth = container.offsetWidth || 420;
+    const barHeight = container.offsetHeight || 90;
 
-    const maxLeft = Math.max(0, window.innerWidth - (container.offsetWidth || 420));
-    const maxTop = Math.max(0, window.innerHeight - (container.offsetHeight || 90));
+    const maxLeft = Math.max(0, window.innerWidth - barWidth);
+    const maxTop = Math.max(0, window.innerHeight - barHeight);
 
-    const newLeft = Math.max(0, Math.min(maxLeft, initialLeft + dx));
-    const newTop = Math.max(0, Math.min(maxTop, initialTop + dy));
+    const newLeft = Math.max(0, Math.min(maxLeft, e.clientX - dragOffsetX));
+    const newTop = Math.max(0, Math.min(maxTop, e.clientY - dragOffsetY));
 
     container.style.right = "auto";
     container.style.bottom = "auto";
@@ -1208,8 +1266,9 @@ function getOrCreateShadowRoot(): { shadow: ShadowRoot; container: HTMLElement }
       position: fixed !important;
       top: 0 !important;
       left: 0 !important;
-      width: 100vw !important;
+      width: 0 !important;
       height: 0 !important;
+      overflow: visible !important;
       z-index: 2147483647 !important;
       pointer-events: none !important;
       margin: 0 !important;
@@ -1258,8 +1317,10 @@ function renderSafetyBar(state: string, result?: any, referenceId?: string, msg?
     return;
   }
   chrome.storage.local.get(["userIdentity", "isOnboarded"], (data) => {
-    if (!data.isOnboarded || !data.userIdentity || !data.userIdentity.email) {
-      deactivateTabUI();
+    const isAuth = !!(data.isOnboarded && data.userIdentity && data.userIdentity.email);
+    if (!isAuth) {
+      renderSafetyBarInternal("AUTH_REQUIRED", undefined, referenceId, msg);
+      activateTabUI();
       return;
     }
     renderSafetyBarInternal(state, result, referenceId, msg);
@@ -1524,14 +1585,36 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
       <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
       <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Incident</button>
     `;
-  } else if (result?.category === "ANALYSIS_UNAVAILABLE" || effectiveState === "ANALYSIS_UNAVAILABLE") {
+  } else if (effectiveState === "AUTH_REQUIRED") {
+    icon = "🔒";
+    title = "Authentication Required";
+    sub = "Sign in via the CyberGuard extension icon to activate live protection.";
+    barClass = "cg-bar-scanning";
+    actions = `<span style="font-size:11px; font-weight:700; color:#38bdf8; padding:4px 8px; background:rgba(56,189,248,0.15); border-radius:6px;">Sign In Required</span>`;
+  } else if (effectiveState === "PROFILE_REQUIRED") {
+    icon = "👤";
+    title = "Citizen Profile Incomplete";
+    sub = "Please configure your NCRP profile via the extension icon.";
+    barClass = "cg-bar-scanning";
+    actions = `<span style="font-size:11px; font-weight:700; color:#f59e0b; padding:4px 8px; background:rgba(245,158,11,0.15); border-radius:6px;">Setup Profile</span>`;
+  } else if (effectiveState === "BACKEND_UNAVAILABLE" || effectiveState === "ANALYSIS_UNAVAILABLE") {
     icon = "ℹ️";
-    title = "Analysis Unavailable";
-    sub = "Could not connect to verification server. Local guard active.";
+    title = "Verification Server Offline";
+    sub = msg?.reason || "Could not connect to verification server. Local fast-path engine active.";
     barClass = "cg-bar-scanning";
     actions = `
       <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
     `;
+  } else if (effectiveState === "PAGE_ACCESS_RESTRICTED") {
+    icon = "ℹ️";
+    title = "Page Access Restricted";
+    sub = "Browser security policies prevent automated script inspection on this page.";
+    barClass = "cg-bar-safe";
+  } else if (effectiveState === "CATEGORY_UNKNOWN") {
+    icon = "🛡️";
+    title = "Analysis Complete";
+    sub = "Category Unknown | Automated threat monitoring active";
+    barClass = "cg-bar-safe";
   } else if (effectiveState === "SAFE" || effectiveState === "UNKNOWN") {
     icon = "🛡️";
     title = "CyberGuard Protected";
@@ -1560,7 +1643,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   } else if (effectiveState === "SCANNING") {
     icon = "🔍";
     title = "Analyzing Page";
-    sub = "CyberGuard is checking this page...";
+    sub = "CyberGuard is evaluating page signals...";
     barClass = "cg-bar-scanning";
   }
 

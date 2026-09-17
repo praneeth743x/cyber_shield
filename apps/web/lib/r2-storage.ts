@@ -42,14 +42,23 @@ export async function uploadToR2(
     throw new Error("Cloudflare R2 is not configured. Missing R2 account credentials.");
   }
 
-  await r2.send(
-    new PutObjectCommand({
-      Bucket: bucket,
-      Key: storagePath,
-      Body: bytes,
-      ContentType: contentType,
-    })
-  );
+  // Enforce 3.5s fail-safe timeout for R2 put object command
+  const abortCtrl = new AbortController();
+  const timeoutId = setTimeout(() => abortCtrl.abort(), 3500);
+
+  try {
+    await r2.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: storagePath,
+        Body: bytes,
+        ContentType: contentType,
+      }),
+      { abortSignal: abortCtrl.signal }
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   const publicBaseUrl = process.env.CLOUDFLARE_R2_PUBLIC_URL || process.env.R2_PUBLIC_URL;
   const url = publicBaseUrl ? `${publicBaseUrl.replace(/\/$/, "")}/${storagePath}` : `r2://${bucket}/${storagePath}`;

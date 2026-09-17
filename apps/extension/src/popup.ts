@@ -51,12 +51,24 @@ document.addEventListener("DOMContentLoaded", () => {
     if (screenSetupRequired) screenSetupRequired.style.display = "none";
     if (screenDashboard) screenDashboard.style.display = "flex";
 
-    if (statusText) statusText.textContent = "Protected";
-    if (statusDot) statusDot.style.backgroundColor = "#10b981";
-    if (statusPill) {
-      statusPill.style.background = "rgba(16, 185, 129, 0.15)";
-      statusPill.style.color = "#10b981";
-      statusPill.style.borderColor = "rgba(16, 185, 129, 0.3)";
+    const isProfileConfigured = !!(profile.fullName && profile.mobileNumber && profile.stateUT);
+
+    if (isProfileConfigured) {
+      if (statusText) statusText.textContent = "Protected";
+      if (statusDot) statusDot.style.backgroundColor = "#10b981";
+      if (statusPill) {
+        statusPill.style.background = "rgba(16, 185, 129, 0.15)";
+        statusPill.style.color = "#10b981";
+        statusPill.style.borderColor = "rgba(16, 185, 129, 0.3)";
+      }
+    } else {
+      if (statusText) statusText.textContent = "Profile Required";
+      if (statusDot) statusDot.style.backgroundColor = "#f59e0b";
+      if (statusPill) {
+        statusPill.style.background = "rgba(245, 158, 11, 0.15)";
+        statusPill.style.color = "#f59e0b";
+        statusPill.style.borderColor = "rgba(245, 158, 11, 0.3)";
+      }
     }
 
     if (userName) userName.textContent = profile.fullName || user.name || "Verified Citizen";
@@ -64,12 +76,12 @@ document.addEventListener("DOMContentLoaded", () => {
     if (userAvatar) userAvatar.textContent = ((profile.fullName || user.email || "U").charAt(0)).toUpperCase();
 
     if (reportingConfigBadge) {
-      if (profile.fullName && profile.mobileNumber && profile.stateUT) {
+      if (isProfileConfigured) {
         reportingConfigBadge.innerHTML = `✅ NCRP Profile: CONFIGURED`;
         reportingConfigBadge.style.color = "#10b981";
       } else {
         reportingConfigBadge.innerHTML = `⚠️ NCRP Profile: INCOMPLETE`;
-        reportingConfigBadge.style.color = "#ef4444";
+        reportingConfigBadge.style.color = "#f59e0b";
       }
     }
   }

@@ -255,7 +255,7 @@ export interface StructuredDecision {
 
 export const incidentInput = z.object({
   session: z.any(), // Accept the full session object
-  screenshot: z.string().max(8_000_000).optional().nullable(),
+  screenshot: z.string().optional().nullable(),
   userToken: z.string().optional().nullable()
 });
 

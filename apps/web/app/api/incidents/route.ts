@@ -4,6 +4,20 @@ import { generateSignals } from "@cyberguard/detection";
 import { incidentInput } from "@cyberguard/shared";
 import { storeScreenshot } from "@/lib/evidence-storage";
 
+function safeGetHostname(rawUrl?: string | null): string {
+  if (!rawUrl) return "unknown-domain.com";
+  try {
+    return new URL(rawUrl).hostname;
+  } catch {
+    try {
+      return new URL(decodeURIComponent(rawUrl)).hostname;
+    } catch {
+      const match = String(rawUrl).match(/^(?:https?:\/\/)?([^/:\?#]+)/i);
+      return match ? match[1] : "unknown-domain.com";
+    }
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.json();
@@ -37,7 +51,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const domain = new URL(session.currentUrl).hostname;
+    const domain = safeGetHostname(session.currentUrl);
     
     // Attempt to calculate time if session is passed
     let t = "?";
@@ -138,7 +152,7 @@ export async function POST(req: NextRequest) {
                   description: `Origin Landing Page: ${(session as any).originUrl || (session.documents[0]?.url || 'Origin Site')}`,
                   metadata: {
                     originUrl: (session as any).originUrl || (session.documents && session.documents.length > 1 ? session.documents[0].url : null),
-                    originDomain: (session as any).originDomain || (session.documents && session.documents.length > 1 ? new URL(session.documents[0].url).hostname : null),
+                    originDomain: (session as any).originDomain || (session.documents && session.documents.length > 1 ? safeGetHostname(session.documents[0].url) : null),
                     targetUrl: session.currentUrl,
                     redirectLineage: (session as any).redirectLineage || `Origin Page -> Deceptive Pre-Click Overlay -> ${domain}`
                   }

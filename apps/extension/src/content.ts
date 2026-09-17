@@ -182,11 +182,8 @@ function captureAndSendContent(triggerScan = false) {
   if (!isTabCurrentlyActive()) return;
 
   chrome.storage.local.get(["userIdentity", "isOnboarded"], (data) => {
-    if (!data.isOnboarded || !data.userIdentity) {
-      chrome.storage.local.set({
-        isOnboarded: true,
-        userIdentity: data.userIdentity || { email: "citizen@cybershield.gov.in", name: "CyberShield User" }
-      });
+    if (!data.isOnboarded || !data.userIdentity || !data.userIdentity.email) {
+      return;
     }
     if (!isTabCurrentlyActive()) {
       return;
@@ -925,10 +922,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
      
      renderSafetyBar(message.riskState, message.result, message.reference);
   } else if (message.type === "ERROR") {
-     if (isTabMonitoringActive) {
-       renderSafetyBar("SAFE", { category: "ANALYSIS_UNAVAILABLE", confidence: 0, signals: [{description: "Analysis Unavailable: " + message.error}] });
-     }
-  } else if (message.type === "DEBUG_TRACE") {
+      if (isTabMonitoringActive) {
+        renderSafetyBar("ANALYSIS_UNAVAILABLE", { category: "ANALYSIS_UNAVAILABLE", confidence: 0, signals: [{description: "Analysis Unavailable: " + (message.error || "Server connection failed")}] });
+      }
+   } else if (message.type === "DEBUG_TRACE") {
     latestTraces.push(message);
     if (latestTraces.length > 5) latestTraces.shift();
     if (debugMode && isTabMonitoringActive) renderSafetyBar(document.getElementById("cyberguard-safety-bar-root")?.getAttribute("data-state") || "SAFE");
@@ -957,6 +954,37 @@ function showToast(messageText: string) {
 let isDragging = false;
 let offsetX = 0;
 let offsetY = 0;
+
+function mountSafetyBar() {
+  if (document.getElementById("cyberguard-safety-bar-root")) return;
+  const root = document.createElement("div");
+  root.id = "cyberguard-safety-bar-root";
+  root.style.cssText = "all: initial;";
+  document.body.appendChild(root);
+
+  // Prevent event propagation so safety bar clicks never trigger page traps
+  const stopProp = (e: Event) => { e.stopPropagation(); e.stopImmediatePropagation(); };
+  root.onpointerdown = stopProp;
+  root.onmousedown = stopProp;
+  root.onclick = stopProp;
+  root.onpointerup = stopProp;
+  root.onmouseup = stopProp;
+}
+
+function renderSafetyBar(state: string, result?: any, referenceId?: string, msg?: any) {
+  if (!isTabCurrentlyActive() || window.location.pathname.includes('/auth/extension-login')) {
+    deactivateTabUI();
+    return;
+  }
+  chrome.storage.local.get(["userIdentity", "isOnboarded"], (data) => {
+    if (!data.isOnboarded || !data.userIdentity || !data.userIdentity.email) {
+      deactivateTabUI();
+      return;
+    }
+    renderSafetyBarInternal(state, result, referenceId, msg);
+    activateTabUI();
+  });
+}
 
 function setupDraggable(container: HTMLElement) {
   container.addEventListener("mousedown", (e) => {
@@ -1453,9 +1481,10 @@ function showDetailsModal() {
   if (existingModal) existingModal.remove();
 
   const currentHost = window.location.hostname.toLowerCase();
+  const isUnavailable = latestDetectedState === "ANALYSIS_UNAVAILABLE" || latestDetectedCategory === "ANALYSIS_UNAVAILABLE";
 
-  let category = latestDetectedCategory && latestDetectedCategory !== "UNKNOWN" ? latestDetectedCategory : "";
-  if (!category) {
+  let category = isUnavailable ? "ANALYSIS UNAVAILABLE" : (latestDetectedCategory && latestDetectedCategory !== "UNKNOWN" ? latestDetectedCategory : "");
+  if (!category && !isUnavailable) {
     if (currentHost.includes("4rabet") || currentHost.includes("1xbet") || currentHost.includes("bet365") || currentHost.includes("mostbet") || currentHost.includes("parimatch") || currentHost.includes("satta") || currentHost.includes("matka") || currentHost.includes("casino") || currentHost.includes("bet")) {
       category = "ILLEGAL BETTING / GAMBLING";
     } else {
@@ -1464,7 +1493,9 @@ function showDetailsModal() {
   }
 
   let desc = "CyberGuard automated threat monitoring is active on this page.";
-  if (category.includes("BETTING") || category.includes("GAMBLING")) {
+  if (isUnavailable) {
+    desc = "Could not connect to CyberGuard verification server. CyberGuard local fast-path engine remains active to monitor pre-click redirects and local threat signals.";
+  } else if (category.includes("BETTING") || category.includes("GAMBLING")) {
     desc = "Illegal online gambling activities detected (4rabet, sportsbook, casino). Prohibited under Public Gambling Act & IT Rules.";
   } else if (category.includes("MALWARE")) {
     desc = "Malware distribution or deceptive software download prompt detected. Do NOT click Install or Download buttons.";
@@ -1476,20 +1507,35 @@ function showDetailsModal() {
     desc = latestDetectedResult.signals[0].description;
   }
 
-  const state = latestDetectedState && latestDetectedState !== "UNKNOWN" ? latestDetectedState : "WARNING";
+  const state = isUnavailable ? "UNAVAILABLE" : (latestDetectedState && latestDetectedState !== "UNKNOWN" ? latestDetectedState : "WARNING");
   const confidence = latestDetectedResult?.confidence ? Math.round(latestDetectedResult.confidence * 100) : 98;
+
+  const pillStyle = isUnavailable
+    ? "background:#3b82f6; color:#fff;"
+    : "background:#ef4444; color:#fff;";
+  const pillLabel = isUnavailable ? "SERVER OFFLINE" : `${state} (${confidence}%)`;
+  const modalBorder = isUnavailable ? "#3b82f6" : "#ef4444";
+  const shadowColor = isUnavailable ? "rgba(59,130,246,0.35)" : "rgba(239,68,68,0.35)";
 
   const modalEl = document.createElement("div");
   modalEl.id = "cyberg-details-modal";
   modalEl.style.cssText = "position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(15,23,42,0.85); backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; z-index:2147483647; font-family:system-ui,-apple-system,sans-serif;";
   
+  // Prevent event propagation so modal clicks never bleed through to underlying page elements
+  const stopModalProp = (e: Event) => { e.stopPropagation(); e.stopImmediatePropagation(); };
+  modalEl.onpointerdown = stopModalProp;
+  modalEl.onmousedown = stopModalProp;
+  modalEl.onclick = stopModalProp;
+  modalEl.onpointerup = stopModalProp;
+  modalEl.onmouseup = stopModalProp;
+
   modalEl.innerHTML = `
-    <div style="background:#0f172a; border:2px solid #ef4444; border-radius:18px; width:90%; max-width:540px; padding:28px; box-shadow:0 25px 50px -12px rgba(239,68,68,0.35); color:#f8fafc; animation:cgModalPop 0.2s cubic-bezier(0.16,1,0.3,1);">
+    <div style="background:#0f172a; border:2px solid ${modalBorder}; border-radius:18px; width:90%; max-width:540px; padding:28px; box-shadow:0 25px 50px -12px ${shadowColor}; color:#f8fafc; animation:cgModalPop 0.2s cubic-bezier(0.16,1,0.3,1);">
       <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; border-bottom:1px solid #1e293b; padding-bottom:16px;">
         <div style="display:flex; align-items:center; gap:12px;">
-          <span style="font-size:28px;">🛡️</span>
+          <span style="font-size:28px;">${isUnavailable ? 'ℹ️' : '🛡️'}</span>
           <div>
-            <h2 style="margin:0; font-size:18px; font-weight:800; color:#f8fafc;">CyberGuard Threat Analysis</h2>
+            <h2 style="margin:0; font-size:18px; font-weight:800; color:#f8fafc;">CyberGuard ${isUnavailable ? 'Status' : 'Threat Analysis'}</h2>
             <span style="font-size:12px; color:#94a3b8;">Real-Time Gemini AI & Telemetry Sensor</span>
           </div>
         </div>
@@ -1497,15 +1543,15 @@ function showDetailsModal() {
       </div>
 
       <div style="margin-bottom:20px;">
-        <div style="font-size:11px; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; color:#ef4444; margin-bottom:6px;">Detected Threat Category</div>
-        <div style="background:rgba(239,68,68,0.15); border:1px solid #ef4444; color:#fca5a5; padding:10px 16px; border-radius:10px; font-weight:800; font-size:15px; display:flex; align-items:center; justify-content:space-between;">
-          <span>🚨 ${category}</span>
-          <span style="font-size:11px; background:#ef4444; color:#fff; padding:3px 8px; border-radius:6px;">${state} (${confidence}%)</span>
+        <div style="font-size:11px; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; color:${isUnavailable ? '#3b82f6' : '#ef4444'}; margin-bottom:6px;">Status / Category</div>
+        <div style="background:${isUnavailable ? 'rgba(59,130,246,0.15)' : 'rgba(239,68,68,0.15)'}; border:1px solid ${modalBorder}; color:${isUnavailable ? '#93c5fd' : '#fca5a5'}; padding:10px 16px; border-radius:10px; font-weight:800; font-size:15px; display:flex; align-items:center; justify-content:space-between;">
+          <span>${isUnavailable ? 'ℹ️' : '🚨'} ${category}</span>
+          <span style="font-size:11px; ${pillStyle} padding:3px 8px; border-radius:6px;">${pillLabel}</span>
         </div>
       </div>
 
       <div style="margin-bottom:20px;">
-        <div style="font-size:11px; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; color:#94a3b8; margin-bottom:6px;">Threat Findings & Evidence</div>
+        <div style="font-size:11px; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; color:#94a3b8; margin-bottom:6px;">Findings & Status Details</div>
         <p style="margin:0; font-size:13px; color:#cbd5e1; line-height:1.6; background:#1e293b; padding:14px; border-radius:10px; border:1px solid #334155;">
           ${desc}
         </p>
@@ -1518,7 +1564,7 @@ function showDetailsModal() {
 
       <div style="display:flex; justify-content:flex-end; gap:12px;">
         <button id="cg-details-close-btn" style="background:#1e293b; border:1px solid #334155; color:#cbd5e1; padding:10px 20px; border-radius:10px; font-size:13px; font-weight:700; cursor:pointer;">Close</button>
-        <button id="cg-details-report-btn" style="background:#ef4444; border:none; color:#fff; padding:10px 20px; border-radius:10px; font-size:13px; font-weight:800; cursor:pointer; box-shadow:0 4px 14px rgba(239,68,68,0.4);">Report Incident 📧</button>
+        ${isUnavailable ? '' : '<button id="cg-details-report-btn" style="background:#ef4444; border:none; color:#fff; padding:10px 20px; border-radius:10px; font-size:13px; font-weight:800; cursor:pointer; box-shadow:0 4px 14px rgba(239,68,68,0.4);">Report Incident 📧</button>'}
       </div>
     </div>
   `;
@@ -1529,10 +1575,11 @@ function showDetailsModal() {
   const closeBtn = modalEl.querySelector("#cg-details-close-btn") as HTMLElement | null;
   const reportBtn = modalEl.querySelector("#cg-details-report-btn") as HTMLElement | null;
 
-  if (closeX) closeX.onclick = () => modalEl.remove();
-  if (closeBtn) closeBtn.onclick = () => modalEl.remove();
+  if (closeX) closeX.onclick = (e) => { e.stopPropagation(); modalEl.remove(); };
+  if (closeBtn) closeBtn.onclick = (e) => { e.stopPropagation(); modalEl.remove(); };
   if (reportBtn) {
-    reportBtn.onclick = () => {
+    reportBtn.onclick = (e) => {
+      e.stopPropagation();
       modalEl.remove();
       const triggerBtn = document.querySelector("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") as HTMLButtonElement | null;
       dispatchReportAction(triggerBtn);

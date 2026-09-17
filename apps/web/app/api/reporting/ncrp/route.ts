@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
               name: "National Cyber Crime Reporting Portal / I4C",
               officialUrl: "https://cybercrime.gov.in/",
               description: "Official National Cyber Crime Reporting Portal managed by I4C MHA",
-              supportedCategories: ["PHISHING", "MALWARE", "ONLINE_SCAM", "FINANCIAL_FRAUD", "OTHER_CYBERCRIME"],
+              supportedCategories: ["PHISHING", "MALWARE", "ONLINE_SCAM", "FINANCIAL_FRAUD", "INAPPROPRIATE_CONTENT"],
               submissionMode: "ASSISTED",
               isAutomatable: false,
               requiresAuthentication: true

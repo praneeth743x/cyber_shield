@@ -21,7 +21,6 @@ enum Category {
   BETTING_GAMBLING
   UNAUTHORIZED_REDIRECT
   INAPPROPRIATE_CONTENT
-  OTHER_CYBERCRIME
 }
 
 enum Severity {
@@ -137,6 +136,7 @@ model ReportingPortal {
   name String @unique
   officialUrl String
   description String
+  contactEmail String?
   supportedCategories Category[]
   submissionMode String
   isAutomatable Boolean @default(false)

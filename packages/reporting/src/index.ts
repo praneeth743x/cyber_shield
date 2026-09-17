@@ -9,7 +9,7 @@ export const REPORTING_CHANNELS: ReportingChannel[] = [
     name: "National Cyber Crime Reporting Portal / I4C",
     officialUrl: "https://www.cybercrime.gov.in/",
     description: "Official Indian National Cyber Crime Reporting Portal managed by I4C MHA",
-    supportedCategories: ["PHISHING", "MALWARE", "ONLINE_SCAM", "FINANCIAL_FRAUD", "INAPPROPRIATE_CONTENT", "OTHER_CYBERCRIME"],
+    supportedCategories: ["PHISHING", "MALWARE", "ONLINE_SCAM", "FINANCIAL_FRAUD", "INAPPROPRIATE_CONTENT"],
     submissionMode: "ASSISTED",
     isAutomatable: true,
     requiresAuthentication: true

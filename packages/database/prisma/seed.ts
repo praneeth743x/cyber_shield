@@ -26,7 +26,7 @@ const portals = [
     officialUrl: "https://www.cybercrime.gov.in/",
     description: "Official Indian National Cyber Crime Reporting Portal managed by I4C MHA",
     mode: "ASSISTED",
-    categories: [Category.PHISHING, Category.MALWARE, Category.ONLINE_SCAM, Category.FINANCIAL_FRAUD, Category.INAPPROPRIATE_CONTENT, Category.OTHER_CYBERCRIME]
+    categories: [Category.PHISHING, Category.MALWARE, Category.ONLINE_SCAM, Category.FINANCIAL_FRAUD, Category.INAPPROPRIATE_CONTENT]
   },
   {
     name: "Sanchar Saathi / Chakshu",

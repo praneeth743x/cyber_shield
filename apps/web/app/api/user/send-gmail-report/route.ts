@@ -18,7 +18,25 @@ export async function POST(req: NextRequest) {
     } = body;
 
     const selectedCategory = category || "BETTING_GAMBLING";
-    const recipientEmails = ["praneeth743x@gmail.com"];
+    
+    // Find active portals for this category
+    const activePortals = await prisma.reportingPortal.findMany({
+      where: { 
+        isActive: true,
+        supportedCategories: { has: selectedCategory as any }
+      }
+    });
+
+    let recipientEmails = ["praneeth743x@gmail.com"];
+    for (const portal of activePortals) {
+      if (portal.contactEmail) {
+        recipientEmails.push(portal.contactEmail);
+      }
+    }
+    
+    // Deduplicate emails
+    recipientEmails = [...new Set(recipientEmails)];
+
     const effectiveSender = process.env.GMAIL_USER || "cybershield.detection@gmail.com";
     const appPassword = (process.env.GMAIL_APP_PASSWORD || "hobhxsbbfaawhzsg").replace(/\s+/g, "");
 
@@ -32,29 +50,42 @@ export async function POST(req: NextRequest) {
       hasGovtId: !!(nationalIdDoc && nationalIdDoc.fileName)
     });
 
-    // Try fetching incident evidence from database if available
     let evidenceHash = "SHA256-SYNTHESIZED-EVIDENCE-HASH";
     let dbScreenshotBuffer: Buffer | null = null;
+    let referrerUrl = "Direct Visit / Search Engine";
+    let realIncidentId = incidentId || "INC-" + Date.now();
+    let realIncident: any = null;
 
-    if (incidentId) {
-      try {
-        const incident = await prisma.incident.findUnique({
-          where: { id: incidentId },
+    try {
+      const user = await prisma.user.findUnique({ where: { email: userEmail } });
+      if (user) {
+        realIncident = await prisma.incident.findFirst({
+          where: { userId: user.id, url: targetUrl },
+          orderBy: { createdAt: "desc" },
           include: { evidence: true }
         });
-
-        if (incident && incident.evidence && incident.evidence.length > 0) {
-          const ev = incident.evidence[0];
-          evidenceHash = ev.hash;
-          const rawUrl = (ev as any).dataUrl || (ev.metadata as any)?.dataUrl;
-          if (rawUrl && typeof rawUrl === "string") {
-            const raw = rawUrl.includes(",") ? rawUrl.split(",")[1] : rawUrl;
-            dbScreenshotBuffer = Buffer.from(raw, "base64");
+        
+        if (realIncident) {
+          realIncidentId = realIncident.id;
+          const sess = realIncident.session as any;
+          if (sess && sess.documents && sess.documents.length > 0) {
+             referrerUrl = sess.documents[sess.documents.length - 1].referrer || "Direct Visit / Search Engine";
+             if (referrerUrl.includes("google") || referrerUrl.includes("bing")) referrerUrl = "Search Engine (" + referrerUrl + ")";
+          }
+          
+          if (realIncident.evidence && realIncident.evidence.length > 0) {
+            const ev = realIncident.evidence[0];
+            evidenceHash = ev.hash;
+            const rawUrl = (ev as any).dataUrl || (ev.metadata as any)?.dataUrl;
+            if (rawUrl && typeof rawUrl === "string") {
+              const raw = rawUrl.includes(",") ? rawUrl.split(",")[1] : rawUrl;
+              dbScreenshotBuffer = Buffer.from(raw, "base64");
+            }
           }
         }
-      } catch (e) {
-        // Fallback gracefully to in-memory payload
       }
+    } catch (e) {
+      console.warn("[INCIDENT_FETCH_ERROR]", e);
     }
 
     // Build attachments
@@ -109,110 +140,95 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const domainMatch = (targetUrl || "").match(/^https?:\/\/([^/?#]+)(?:[/?#]|$)/i);
+    const domainName = domainMatch ? domainMatch[1] : (targetUrl || "Suspect Website");
+    const formattedCategory = selectedCategory.replace(/_/g, ' ');
+
     // 3. Fallback Evidence Manifest: if somehow screenshot wasn't captured, ALWAYS attach evidence file
     if (attachments.length === 0) {
       const manifestText = `
-OFFICIAL CYBERCRIME DIGITAL EVIDENCE & TELEMETRY MANIFEST
+CYBERCRIME COMPLAINT & DIGITAL EVIDENCE MANIFEST
 ============================================================
-Incident Reference ID : ${incidentId || "INC-" + Date.now()}
 Suspect Target URL    : ${targetUrl || "Unknown"}
-Threat Category       : ${selectedCategory}
+Threat Category       : ${formattedCategory}
 Complainant Name      : ${userProfile?.fullName || "Verified Citizen"}
 Complainant Email     : ${userEmail || "citizen@report.local"}
 Complainant Contact   : ${userProfile?.mobileNumber || "N/A"}
 Evidence Digest SHA256: ${evidenceHash}
 Verification Date/Time: ${new Date().toISOString()}
-Dispatched Via        : CyberShield Autonomous Incident Reporting Pipeline
 ============================================================
 `.trim();
       attachments.push({
-        filename: `cybercrime_evidence_${incidentId || "manifest"}.txt`,
+        filename: `cybercrime_evidence_manifest.txt`,
         content: Buffer.from(manifestText, "utf-8"),
         contentType: "text/plain"
       });
     }
 
     // Format Email HTML Content
-    const emailSubject = `[OFFICIAL CYBERCRIME REPORT] Ref #${incidentId || "INC-" + Date.now()} - ${selectedCategory} - ${targetUrl || "Suspect Website"}`;
+    const emailSubject = `URGENT: Cybercrime Complaint - ${formattedCategory} detected at ${domainName}`;
 
     const attachmentListHtml = attachments
       .map(
         (att) =>
-          `<li>📎 <strong>${att.filename}</strong> (${Math.round(att.content.length / 1024)} KB, <code>${att.contentType}</code>)</li>`
+          `<li>📎 <strong>${att.filename}</strong> (${Math.round(att.content.length / 1024)} KB)</li>`
       )
       .join("");
 
     const emailBodyHtml = `
-      <div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #0b1120; color: #f8fafc; padding: 24px; border-radius: 12px; line-height: 1.6;">
-        <!-- Banner -->
-        <div style="background: linear-gradient(135deg, #1e1b4b, #311042); border: 2px solid #818cf8; padding: 18px; border-radius: 10px; margin-bottom: 24px;">
-          <h3 style="color: #c7d2fe; margin: 0 0 8px 0; font-size: 16px; font-weight: 700;">
-            🛡️ CYBERSHIELD REAL-TIME AUTONOMOUS INCIDENT REPORT
-          </h3>
-          <p style="font-size: 13px; color: #e0e7ff; margin: 0 0 6px 0;">
-            This incident was flagged by <strong>CyberShield AI Web Threat Detection</strong> and dispatched automatically via authorized Gmail background integration.
-          </p>
-          <p style="font-size: 12px; color: #a5b4fc; margin: 0;">
-            <strong>Attached Evidence:</strong> ${attachments.length} official digital evidence file(s) are attached directly to this email for forensic inspection.
-          </p>
-        </div>
-
-        <h2 style="color: #60a5fa; border-bottom: 2px solid #3b82f6; padding-bottom: 10px; margin-top: 0; font-size: 20px;">
-          🚨 Official Cybercrime Incident Report & Forensic Evidence Package
+      <div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #ffffff; color: #1f2937; padding: 24px; max-width: 700px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px;">
+        <h2 style="color: #dc2626; margin-top: 0; font-size: 20px; border-bottom: 2px solid #fee2e2; padding-bottom: 12px;">
+          Cybercrime Complaint - Immediate Action Required
         </h2>
 
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 14px;">
+        <p style="font-size: 14px; line-height: 1.6;">
+          Dear Authority,<br/><br/>
+          I am writing to report a serious cybercrime incident involving <strong>${formattedCategory}</strong>. 
+          Please review the details below and take immediate necessary action to block or take down this threat to protect other citizens.
+        </p>
+
+        <h3 style="color: #374151; font-size: 15px; margin-top: 24px; margin-bottom: 8px;">Incident Details:</h3>
+        <table style="width: 100%; border-collapse: collapse; font-size: 14px; border: 1px solid #e5e7eb;">
           <tr>
-            <td style="padding: 6px 0; color: #94a3b8; width: 160px;"><strong>Recipient Inbox:</strong></td>
-            <td style="padding: 6px 0; color: #f8fafc;">praneeth743x@gmail.com</td>
+            <td style="padding: 10px; background-color: #f9fafb; font-weight: 600; width: 140px; border: 1px solid #e5e7eb;">Threat Category</td>
+            <td style="padding: 10px; border: 1px solid #e5e7eb; color: #b91c1c; font-weight: bold;">${formattedCategory}</td>
           </tr>
           <tr>
-            <td style="padding: 6px 0; color: #94a3b8;"><strong>Complainant:</strong></td>
-            <td style="padding: 6px 0; color: #f8fafc;">${userProfile?.fullName || "NAKKALA PRANEETH GOUD"} (${userEmail || "citizen@report.local"})</td>
+            <td style="padding: 10px; background-color: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Suspect URL</td>
+            <td style="padding: 10px; border: 1px solid #e5e7eb;"><a href="${targetUrl}" target="_blank" style="color: #2563eb;">${targetUrl}</a></td>
           </tr>
           <tr>
-            <td style="padding: 6px 0; color: #94a3b8;"><strong>Date & Time:</strong></td>
-            <td style="padding: 6px 0; color: #f8fafc;">${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</td>
+            <td style="padding: 10px; background-color: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">How I arrived here</td>
+            <td style="padding: 10px; border: 1px solid #e5e7eb;">${referrerUrl}</td>
+          </tr>
+          <tr>
+            <td style="padding: 10px; background-color: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Date & Time</td>
+            <td style="padding: 10px; border: 1px solid #e5e7eb;">${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</td>
           </tr>
         </table>
 
-        <div style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 16px; margin-bottom: 20px;">
-          <h3 style="color: #34d399; margin: 0 0 12px 0; font-size: 15px;">1. Incident Details</h3>
-          <ul style="margin: 0; padding-left: 20px; color: #e2e8f0; font-size: 13px;">
-            <li><strong>Incident ID:</strong> <code>${incidentId || "INC-" + Date.now()}</code></li>
-            <li><strong>Suspect URL:</strong> <a href="${targetUrl}" style="color: #93c5fd; text-decoration: underline;" target="_blank">${targetUrl || "N/A"}</a></li>
-            <li><strong>Threat Category:</strong> <span style="background: #dc2626; color: #ffffff; padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 11px;">${selectedCategory}</span></li>
-            <li><strong>Threat Level:</strong> CRITICAL / HIGH</li>
-            <li><strong>Forensic Digest (SHA-256):</strong> <code style="color: #fcd34d;">${evidenceHash}</code></li>
-          </ul>
-        </div>
+        <h3 style="color: #374151; font-size: 15px; margin-top: 24px; margin-bottom: 8px;">Complainant Details:</h3>
+        <table style="width: 100%; border-collapse: collapse; font-size: 14px; border: 1px solid #e5e7eb;">
+          <tr>
+            <td style="padding: 10px; background-color: #f9fafb; font-weight: 600; width: 140px; border: 1px solid #e5e7eb;">Full Name</td>
+            <td style="padding: 10px; border: 1px solid #e5e7eb;">${userProfile?.fullName || "NAKKALA PRANEETH GOUD"}</td>
+          </tr>
+          <tr>
+            <td style="padding: 10px; background-color: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Mobile Number</td>
+            <td style="padding: 10px; border: 1px solid #e5e7eb;">${userProfile?.mobileNumber || "Registered Mobile"}</td>
+          </tr>
+          <tr>
+            <td style="padding: 10px; background-color: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Email Address</td>
+            <td style="padding: 10px; border: 1px solid #e5e7eb;">${userEmail || "citizen@report.local"}</td>
+          </tr>
+        </table>
 
-        <div style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 16px; margin-bottom: 20px;">
-          <h3 style="color: #34d399; margin: 0 0 12px 0; font-size: 15px;">2. Complainant / Citizen Profile</h3>
-          <ul style="margin: 0; padding-left: 20px; color: #e2e8f0; font-size: 13px;">
-            <li><strong>Full Name:</strong> ${userProfile?.fullName || "NAKKALA PRANEETH GOUD"}</li>
-            <li><strong>Mobile Number:</strong> ${userProfile?.mobileNumber || "Registered Mobile"}</li>
-            <li><strong>Date of Birth:</strong> ${userProfile?.dob || "N/A"}</li>
-            <li><strong>Gender:</strong> ${userProfile?.gender || "Male"}</li>
-            <li><strong>Email:</strong> ${userEmail || "citizen@report.local"}</li>
-            <li><strong>Father / Relative Name:</strong> ${userProfile?.relationship || "Father"} - ${userProfile?.relativeName || "N/A"}</li>
-            <li><strong>Address:</strong> ${userProfile?.houseNo || ""}, ${userProfile?.street || ""}, ${userProfile?.colony || ""}, ${userProfile?.city || ""}, ${userProfile?.stateUT || ""}, Pincode: ${userProfile?.pincode || ""}</li>
-            <li><strong>Police Station:</strong> ${userProfile?.policeStation || "Local Jurisdiction"}</li>
-            <li><strong>Victim Relationship:</strong> ${userProfile?.victimRelation || "Self"}</li>
-          </ul>
-        </div>
-
-        <div style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 16px; margin-bottom: 20px;">
-          <h3 style="color: #34d399; margin: 0 0 12px 0; font-size: 15px;">3. Attached Evidence Documents (${attachments.length} Files Attached)</h3>
-          <ul style="margin: 0; padding-left: 20px; color: #e2e8f0; font-size: 13px;">
-            ${attachmentListHtml}
-          </ul>
-        </div>
-
-        <hr style="border: 0; border-top: 1px solid rgba(255,255,255,0.1); margin: 24px 0;" />
-
-        <p style="font-size: 12px; color: #94a3b8; margin: 0;">
-          This incident report and digital forensic evidence was generated autonomously by CyberShield. No manual compose action required.
+        <p style="font-size: 14px; line-height: 1.6; margin-top: 24px;">
+          I have attached screenshot evidence of this malicious website to this email for your reference. I request you to kindly investigate and take appropriate action.
+        </p>
+        <p style="font-size: 14px; margin-top: 24px;">
+          Sincerely,<br/>
+          <strong>${userProfile?.fullName || "NAKKALA PRANEETH GOUD"}</strong>
         </p>
       </div>
     `;
@@ -229,9 +245,9 @@ Dispatched Via        : CyberShield Autonomous Incident Reporting Pipeline
     });
 
     const mailOptions = {
-      from: `"CyberShield Incident Reporter" <${effectiveSender}>`,
+      from: `"${userProfile?.fullName || 'Citizen Complaint'}" <${effectiveSender}>`,
       replyTo: userEmail || "praneeth743x@gmail.com",
-      to: "praneeth743x@gmail.com",
+      to: recipientEmails.length > 0 ? recipientEmails.join(", ") : "praneeth743x@gmail.com",
       subject: emailSubject,
       html: emailBodyHtml,
       attachments: attachments.map((a) => ({
@@ -242,8 +258,8 @@ Dispatched Via        : CyberShield Autonomous Incident Reporting Pipeline
     };
 
     console.log("[GMAIL_SENDING_NOW]", {
-      from: effectiveSender,
-      to: "praneeth743x@gmail.com",
+      from: mailOptions.from,
+      to: mailOptions.to,
       subject: emailSubject,
       attachmentsCount: attachments.length,
       attachmentNames: attachments.map((a) => a.filename)
@@ -256,6 +272,18 @@ Dispatched Via        : CyberShield Autonomous Incident Reporting Pipeline
       response: sendInfo.response,
       accepted: sendInfo.accepted
     });
+
+    if (realIncident) {
+      try {
+        await prisma.incident.update({
+          where: { id: realIncidentId },
+          data: { status: "REPORTED" }
+        });
+        console.log(`[DB_UPDATE] Incident ${realIncidentId} marked as REPORTED for URL: ${targetUrl}`);
+      } catch (dbErr) {
+        console.error(`[DB_UPDATE_FAILED] Failed to update incident for URL ${targetUrl}:`, dbErr);
+      }
+    }
 
     return NextResponse.json({
       success: true,

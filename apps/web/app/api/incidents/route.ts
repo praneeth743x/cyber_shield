@@ -4,24 +4,6 @@ import { generateSignals } from "@cyberguard/detection";
 import { incidentInput } from "@cyberguard/shared";
 import { storeScreenshot } from "@/lib/evidence-storage";
 
-export async function GET() {
-  try {
-    const incidents = await prisma.incident.findMany({
-      take: 100,
-      orderBy: { detectedAt: "desc" },
-      include: {
-        complaints: { include: { portal: true } },
-        evidence: true,
-        signals: true,
-        audits: true
-      }
-    });
-    return NextResponse.json(incidents);
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Failed to fetch incidents" }, { status: 500 });
-  }
-}
-
 export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.json();
@@ -104,13 +86,13 @@ export async function POST(req: NextRequest) {
             domain,
             pageTitle: session.documents.length ? session.documents[session.documents.length - 1].pageTitle || "" : "",
             pageText: session.documents.length ? session.documents[session.documents.length - 1].pageText || "" : "",
-            category: detectionResult.category === "UNKNOWN" ? "OTHER_CYBERCRIME" : detectionResult.category,
+            category: detectionResult.category === "UNKNOWN" ? "ONLINE_SCAM" : detectionResult.category,
             severity: detectionResult.preliminaryRisk,
             confidence: detectionResult.signals.length > 0 ? Math.max(...detectionResult.signals.map(s => s.confidence)) : 0.5,
             detectionReason: detectionResult.signals.map(s => s.description).join("; "),
             aiAnalysisStatus: "PENDING",
             reportingStatus: "PENDING",
-            status: "REPORTED",
+            status: "DETECTED",
             signals: {
               create: allSignals.map((name) => ({ name, value: "detected" }))
             },

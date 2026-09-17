@@ -7,8 +7,7 @@ export const categories = [
   "FINANCIAL_FRAUD",
   "BETTING_GAMBLING",
   "UNAUTHORIZED_REDIRECT",
-  "INAPPROPRIATE_CONTENT",
-  "OTHER_CYBERCRIME"
+  "INAPPROPRIATE_CONTENT"
 ] as const;
 
 export const severities = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;

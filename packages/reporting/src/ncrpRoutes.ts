@@ -52,13 +52,6 @@ export const NCRP_ROUTE_POLICY: Record<string, NCRPRouteConfig> = {
     ncrpSubCategoryDefault: "Unlawful Content / Explicit Material",
     portalUrl: "https://cybercrime.gov.in/",
     description: "Non-consensual explicit content or severely illegal media"
-  },
-  OTHER_CYBERCRIME: {
-    category: "OTHER_CYBERCRIME",
-    ncrpCategoryName: "Other Cyber Crime",
-    ncrpSubCategoryDefault: "Cyber Bullying / Identity Theft / Other",
-    portalUrl: "https://cybercrime.gov.in/",
-    description: "General cybercrime incidents not falling into specific categories"
   }
 };
 

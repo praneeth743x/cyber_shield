@@ -1,0 +1,102 @@
+"use server";
+
+import { prisma } from "@cyberguard/database";
+import { supabaseAdmin } from "@/lib/supabase";
+
+export async function fetchAdminData(token: string, dateStr?: string, activeFilter: string = "ALL") {
+  const { data, error } = await supabaseAdmin().auth.getUser(token);
+  if (error || !data.user) {
+    throw new Error("Unauthorized: Invalid Google token");
+  }
+
+  const ADMIN_EMAIL = "praneeth743x@gmail.com";
+  if (data.user.email !== ADMIN_EMAIL) {
+    throw new Error(`Access Denied: ${data.user.email} does not have admin privileges.`);
+  }
+
+  let dateFilter: any = {};
+  let incidentFilter: any = {};
+  
+  if (activeFilter === "REPORTED") {
+    incidentFilter.status = "REPORTED";
+  } else if (activeFilter === "HIGH_RISK") {
+    incidentFilter.severity = { in: ["HIGH", "CRITICAL"] };
+  }
+
+  
+  if (dateStr) {
+    const start = new Date(dateStr);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(dateStr);
+    end.setHours(23, 59, 59, 999);
+    dateFilter = { createdAt: { gte: start, lte: end } };
+    incidentFilter = { ...incidentFilter, ...dateFilter };
+  }
+
+  const [allDetectedCount, highRiskCount, reportedCount, preClickCount, incData, compData, portalData, userData, auditData] = await Promise.all([
+    prisma.incident.count({ where: dateFilter }),
+    prisma.incident.count({ where: { severity: { in: ["HIGH", "CRITICAL"] }, ...dateFilter } }),
+    prisma.incident.count({ where: { status: "REPORTED", ...dateFilter } }),
+    prisma.incident.count({ where: { category: "UNAUTHORIZED_REDIRECT", ...dateFilter } }),
+    prisma.incident.findMany({ where: incidentFilter, take: 50, orderBy: { createdAt: "desc" }, include: { complaints: true, evidence: true, user: true, audits: true } }),
+    prisma.complaint.findMany({ where: { ...dateFilter }, include: { portal: true, incident: true } }),
+    prisma.reportingPortal.findMany({ include: { complaints: true } }),
+    prisma.user.findMany({ take: 20, include: { incidents: true } }),
+    prisma.auditEvent.findMany({ where: { ...dateFilter }, take: 20, orderBy: { createdAt: "desc" } })
+  ]);
+
+  return {
+    totalIncidents: allDetectedCount,
+    preClickCount: preClickCount,
+    highRiskCount: highRiskCount,
+    totalReported: reportedCount,
+    totalComplaints: reportedCount, // Legacy variable name fallback
+    initialIncidents: JSON.parse(JSON.stringify(incData)),
+    initialComplaints: JSON.parse(JSON.stringify(compData)),
+    initialPortals: JSON.parse(JSON.stringify(portalData)),
+    initialUsers: JSON.parse(JSON.stringify(userData)),
+    initialAuditEvents: JSON.parse(JSON.stringify(auditData)),
+    user: data.user
+  };
+}
+
+export async function addPortal(token: string, name: string, officialUrl: string, officialEmail: string, submissionMode: string, supportedCategories: string[]) {
+  const { data, error } = await supabaseAdmin().auth.getUser(token);
+  if (error || !data.user || data.user.email !== "praneeth743x@gmail.com") {
+    throw new Error("Unauthorized");
+  }
+
+  await prisma.reportingPortal.create({
+    data: {
+      name,
+      officialUrl,
+      description: "Custom Portal",
+      contactEmail: officialEmail,
+      submissionMode,
+      supportedCategories: supportedCategories as any,
+    }
+  });
+}
+
+export async function deletePortal(token: string, portalId: string) {
+  const { data, error } = await supabaseAdmin().auth.getUser(token);
+  if (error || !data.user || data.user.email !== "praneeth743x@gmail.com") {
+    throw new Error("Unauthorized");
+  }
+
+  await prisma.reportingPortal.delete({
+    where: { id: portalId }
+  });
+}
+
+export async function togglePortalStatus(token: string, portalId: string, isActive: boolean) {
+  const { data, error } = await supabaseAdmin().auth.getUser(token);
+  if (error || !data.user || data.user.email !== "praneeth743x@gmail.com") {
+    throw new Error("Unauthorized");
+  }
+
+  await prisma.reportingPortal.update({
+    where: { id: portalId },
+    data: { isActive }
+  });
+}

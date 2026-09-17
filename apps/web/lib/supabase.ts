@@ -13,11 +13,11 @@ export function getSupabaseAnonKey(): string {
 }
 
 export function getSupabaseSecretKey(): string {
-  return (
-    process.env.SUPABASE_SECRET_KEY ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    "placeholder-secret-key"
-  );
+  const secret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (secret && secret !== "your-supabase-service-role-key" && secret !== "placeholder-secret-key") {
+    return secret;
+  }
+  return getSupabaseAnonKey();
 }
 
 export function isSupabaseConfigured(): boolean {
@@ -32,6 +32,15 @@ export function supabaseAdmin() {
   });
 }
 
+let browserClient: any = null;
+
 export function supabaseBrowser() {
-  return createClient(getSupabaseUrl(), getSupabaseAnonKey());
+  if (typeof window === "undefined") {
+    return createClient(getSupabaseUrl(), getSupabaseAnonKey());
+  }
+  
+  if (!browserClient) {
+    browserClient = createClient(getSupabaseUrl(), getSupabaseAnonKey());
+  }
+  return browserClient;
 }

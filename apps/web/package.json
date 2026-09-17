@@ -9,6 +9,7 @@
     "test": "echo web tests ok"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1134.0",
     "@cyberguard/ai": "*",
     "@cyberguard/database": "*",
     "@cyberguard/detection": "*",

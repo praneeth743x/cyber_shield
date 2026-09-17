@@ -168,7 +168,8 @@ export async function POST(req: NextRequest) {
                 metadata: {
                   capturedBy: "chrome-extension",
                   size: evidence.size,
-                  sessionId: session.sessionId
+                  sessionId: session.sessionId,
+                  publicUrl: evidence.publicUrl || null
                 }
               }
             });

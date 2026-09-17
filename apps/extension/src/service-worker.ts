@@ -1379,7 +1379,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 
 
-function pollForAIResult(session: SecuritySession, incidentId: string, tabId: number) {
+function pollForAIResult(session: SecuritySession, incidentId: string, tabId: number, expectedDocId?: string) {
   const POLLING_INTERVAL = 3000;
   const MAX_POLLS = 15; // 45 seconds
   let polls = 0;
@@ -1399,6 +1399,12 @@ function pollForAIResult(session: SecuritySession, incidentId: string, tabId: nu
       if (data.aiAnalysisStatus === "COMPLETED") {
         clearInterval(interval);
         
+        // Guard against race conditions: Discard if user navigated to a new document
+        if (expectedDocId && session.currentDocumentId !== expectedDocId) {
+          console.log(`[CG-TRACE][STALE_AI_DISCARDED] Document changed from ${expectedDocId} to ${session.currentDocumentId}`);
+          return;
+        }
+
         // 2. ENFORCE EVIDENCE FUSION: AI is supporting evidence. Do not let AI erase Fast Path signals.
         let finalRisk = session.riskState;
         if (data.severity === "CRITICAL" || data.severity === "HIGH") {
@@ -1761,15 +1767,16 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
     }
   }
 
-  // Rate limit cloud API calls per domain unless threat signals or forceReport are present
-  const domain = extractDomain(session.currentUrl || tab.url);
+  // Rate limit cloud API calls per document & URL unless threat signals or forceReport are present
+  const docKey = `${session.currentDocumentId}_${session.currentUrl || tab.url}`;
   const hasThreats = session.threatSignals.length > 0 || session.riskState === "WARNING" || session.riskState === "HIGH_RISK" || session.riskState === "CONFIRMED_THREAT";
-  if (!forceReport && !hasThreats && domain && domainAnalysisCache.has(domain)) {
-    console.log(`[CG-TRACE][CACHE_HIT] Domain ${domain} already analyzed. Skipping remote API.`);
+  if (!forceReport && !hasThreats && domainAnalysisCache.has(docKey)) {
+    console.log(`[CG-TRACE][CACHE_HIT] Document ${docKey} already analyzed. Skipping remote API.`);
     return;
   }
-  if (domain && !hasThreats) {
-    domainAnalysisCache.add(domain);
+  if (!hasThreats) {
+    domainAnalysisCache.add(docKey);
+    if (domainAnalysisCache.size > 200) domainAnalysisCache.clear();
   }
 
   const requestBody = { session, userToken, screenshot: screenshotDataUrl };
@@ -1830,7 +1837,7 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
     }
     
     if (data.accepted && data.incidentId && tab && tab.id) {
-       pollForAIResult(session, data.incidentId, tab.id);
+       pollForAIResult(session, data.incidentId, tab.id, session.currentDocumentId);
     }
 
     if (tab && tab.id) {

@@ -283,7 +283,7 @@ function captureAndSendContent(triggerScan = false) {
 
       // 9. PIRACY / MEDIA / SOFTWARE PIRACY DETECTION
       const PIRACY_DOMAINS = ["thepiratebay", "1337x", "yts.", "rarbg", "nyaa.si", "fmoviesz", "yify", "tamilrockers", "filmyzilla", "ibomma", "movie4k", "watchseries", "putlocker", "kickass"];
-      const piracyPatterns = /\b(free movie download|watch movie online free|camrip|hdrip 1080p|download full movie free|bollywood movie download|hollywood movie download|free tv series download|cracked software free|keygen activator|license key bypass|cracked game download|fitgirl repack|free pdf ebook download|torrent file download|magnet:\?xt=)\b/i;
+      const piracyPatterns = /\b(free movie[s]? download|watch movie[s]? online|camrip|hdrip|1080p web-dl|download full movie[s]?|bollywood movie[s]?|hollywood movie[s]?|free tv series|cracked software|keygen activator|license key bypass|cracked game|fitgirl repack|free pdf ebook|torrent file|magnet:\?xt=)\b/i;
       const isPiracyContent = (PIRACY_DOMAINS.some(d => hostname.includes(d)) || piracyPatterns.test(pageText) || piracyPatterns.test(pageTitle)) && !pageText.includes("piracy is illegal") && !pageText.includes("anti-piracy");
 
       // --- SEND THREAT EVENTS ---
@@ -293,8 +293,8 @@ function captureAndSendContent(triggerScan = false) {
       if (isBettingPlatform) {
         sendContentEvent("CONTENT_THREAT", { type: "ILLEGAL_BETTING", detail: "Illegal betting or gambling platform/app detected" }, true, 0.98);
       }
-      if ((hasFakeInstallPrompt && hasSuspiciousTLD) || hasFakeVideoPlayer || (hasFakeInstallPrompt && hasObfuscatedUrl)) {
-        sendContentEvent("CONTENT_THREAT", { type: "MALWARE_DISTRIBUTION", detail: "Fake install/download prompt on suspicious page" }, true, 0.95);
+      if (hasFakeInstallPrompt || hasFakeVideoPlayer || (hasFakeInstallPrompt && (hasSuspiciousTLD || hasObfuscatedUrl || pageText.includes("infected") || pageText.includes("update required")))) {
+        sendContentEvent("CONTENT_THREAT", { type: "MALWARE_DISTRIBUTION", detail: "Deceptive install/download or browser update prompt detected" }, true, 0.95);
       }
       if (isPhishing) {
         sendContentEvent("CONTENT_THREAT", { type: "PHISHING_SCAM", detail: "Credential harvesting or phishing content" }, true, 0.93);

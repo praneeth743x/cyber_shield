@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CyberShield Safety Bar</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Drag Handle Header */
+    .drag-header {
+      background: #1e293b;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      cursor: move;
+    }
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #3b82f6;
+      letter-spacing: 0.5px;
+    }
+    .status-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .badge-safe { background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.4); }
+    .badge-warning { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .badge-danger { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); }
+    .badge-neutral { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.4); }
+
+    .header-actions {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .action-btn-sm {
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      font-size: 12px;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .action-btn-sm:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+    }
+
+    /* Content Body */
+    .content-body {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+      overflow-y: auto;
+    }
+    .info-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .info-sub {
+      font-size: 11px;
+      color: #94a3b8;
+      line-height: 1.4;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* Buttons Row */
+    .button-group {
+      display: flex;
+      gap: 8px;
+      margin-top: auto;
+    }
+    .btn {
+      flex: 1;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: all 0.15s ease;
+    }
+    .btn-primary { background: #3b82f6; color: #ffffff; }
+    .btn-primary:hover { background: #2563eb; }
+    .btn-danger { background: #ef4444; color: #ffffff; }
+    .btn-danger:hover { background: #dc2626; }
+    .btn-secondary { background: rgba(255,255,255,0.08); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.1); }
+    .btn-secondary:hover { background: rgba(255,255,255,0.15); color: #fff; }
+
+    /* Minimized Compact View */
+    body.minimized .content-body {
+      display: none;
+    }
+    body.minimized {
+      height: 38px !important;
+    }
+
+    /* Details Drawer Modal */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(15, 23, 42, 0.95);
+      z-index: 100;
+      padding: 12px;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .modal-overlay.active {
+      display: flex;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      padding-bottom: 6px;
+    }
+    .modal-content {
+      font-size: 11px;
+      color: #cbd5e1;
+      overflow-y: auto;
+      flex: 1;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Drag Handle Header -->
+  <div class="drag-header" id="dragHandle">
+    <div class="brand-title">
+      <span>🛡️</span> CyberShield
+      <span class="status-badge badge-safe" id="statusBadge">SAFE</span>
+    </div>
+    <div class="header-actions">
+      <button class="action-btn-sm" id="btnToggleMinimize" title="Minimize/Expand">_</button>
+    </div>
+  </div>
+
+  <!-- Main Bar Content -->
+  <div class="content-body" id="contentBody">
+    <div class="info-title" id="infoTitle">Active Protection Online</div>
+    <div class="info-sub" id="infoSub">Monitoring current tab navigation and content security.</div>
+
+    <div class="button-group">
+      <button class="btn btn-secondary" id="btnDetails">🔍 Details</button>
+      <button class="btn btn-danger" id="btnReport" style="display:none;">🚨 Report Threat</button>
+    </div>
+  </div>
+
+  <!-- Details Drawer Modal -->
+  <div class="modal-overlay" id="detailsModal">
+    <div class="modal-header">
+      <span>Threat Diagnostic Analysis</span>
+      <button class="action-btn-sm" id="btnCloseDetails">✕</button>
+    </div>
+    <div class="modal-content" id="modalText">
+      No security threats detected on this active tab.
+    </div>
+  </div>
+
+  <script src="floating.js"></script>
+</body>
+</html>

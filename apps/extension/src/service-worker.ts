@@ -11,6 +11,118 @@ let isChromeFocused = true;
 let currentFocusedWindowId: number | null = null;
 const domainAnalysisCache = new Set<string>();
 
+// -------------------------------------------------------------
+// EXTENSION FLOATING WINDOW UI MANAGER (Extension-Controlled Surface)
+// -------------------------------------------------------------
+interface FloatingWindowState {
+  parentWindowId: number;
+  floatingWindowId?: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  minimized: boolean;
+  lastPayload?: any;
+}
+const floatingWindowsMap = new Map<number, FloatingWindowState>();
+
+chrome.storage.local.get(["floating_window_positions"], (data) => {
+  if (data && data.floating_window_positions) {
+    try {
+      const positions = data.floating_window_positions;
+      Object.keys(positions).forEach((winIdStr) => {
+        const winId = parseInt(winIdStr, 10);
+        floatingWindowsMap.set(winId, {
+          parentWindowId: winId,
+          x: positions[winIdStr].x || 20,
+          y: positions[winIdStr].y || 80,
+          width: 420,
+          height: positions[winIdStr].minimized ? 42 : 140,
+          minimized: !!positions[winIdStr].minimized
+        });
+      });
+    } catch {}
+  }
+});
+
+let savePosTimer: any = null;
+function saveWindowPositionsThrottled() {
+  if (savePosTimer) clearTimeout(savePosTimer);
+  savePosTimer = setTimeout(() => {
+    const obj: any = {};
+    floatingWindowsMap.forEach((val, key) => {
+      obj[key] = { x: val.x, y: val.y, minimized: val.minimized };
+    });
+    chrome.storage.local.set({ floating_window_positions: obj });
+  }, 500);
+}
+
+function getFloatingState(parentWindowId: number): FloatingWindowState {
+  let state = floatingWindowsMap.get(parentWindowId);
+  if (!state) {
+    state = {
+      parentWindowId,
+      x: 20,
+      y: 80,
+      width: 420,
+      height: 140,
+      minimized: false
+    };
+    floatingWindowsMap.set(parentWindowId, state);
+  }
+  return state;
+}
+
+async function ensureFloatingWindow(parentWindowId: number) {
+  if (!parentWindowId || parentWindowId === chrome.windows.WINDOW_ID_NONE) return;
+
+  const state = getFloatingState(parentWindowId);
+  if (state.floatingWindowId) {
+    try {
+      const existing = await chrome.windows.get(state.floatingWindowId);
+      if (existing) return;
+    } catch {
+      state.floatingWindowId = undefined;
+    }
+  }
+
+  try {
+    const createdWin = await chrome.windows.create({
+      url: `floating.html?parentWindowId=${parentWindowId}`,
+      type: "popup",
+      width: state.width || 420,
+      height: state.minimized ? 42 : (state.height || 140),
+      left: state.x || 20,
+      top: state.y || 80,
+      focused: false
+    });
+    if (createdWin && createdWin.id) {
+      state.floatingWindowId = createdWin.id;
+    }
+  } catch (err) {
+    console.warn("[CyberShield] Floating window creation:", err);
+  }
+}
+
+function broadcastToFloatingUI(parentWindowId: number | null, payload: any) {
+  let pId = parentWindowId;
+  if (!pId || pId === chrome.windows.WINDOW_ID_NONE) {
+    pId = currentFocusedWindowId;
+  }
+  if (!pId) return;
+
+  const state = getFloatingState(pId);
+  state.lastPayload = payload;
+
+  ensureFloatingWindow(pId).then(() => {
+    chrome.runtime.sendMessage({
+      type: "UPDATE_FLOATING_UI",
+      targetParentWindowId: pId,
+      payload
+    }).catch(() => {});
+  });
+}
+
 // Configure declarativeNetRequest to allow Ollama local access without 403 Origin error
 if (chrome.declarativeNetRequest) {
   chrome.declarativeNetRequest.updateDynamicRules({
@@ -1067,6 +1179,67 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return;
   }
 
+  // Floating Window Control Messages
+  if (message.type === "FLOATING_WINDOW_LOADED") {
+    const parentId = message.parentWindowId;
+    if (parentId && activeMonitoredTabId) {
+      const session = sessions.get(activeMonitoredTabId);
+      if (session) {
+        broadcastToFloatingUI(parentId, {
+          riskState: session.riskState || "SAFE",
+          result: { category: session.category, confidence: session.categoryConfidence },
+          url: session.currentUrl,
+          domain: extractDomain(session.currentUrl)
+        });
+      }
+    }
+    return;
+  }
+
+  if (message.type === "MOVE_FLOATING_WINDOW") {
+    const parentId = message.parentWindowId;
+    if (parentId) {
+      const state = getFloatingState(parentId);
+      if (state.floatingWindowId) {
+        state.x = Math.max(0, state.x + message.deltaX);
+        state.y = Math.max(0, state.y + message.deltaY);
+        chrome.windows.update(state.floatingWindowId, {
+          left: Math.round(state.x),
+          top: Math.round(state.y)
+        }).catch(() => {});
+        saveWindowPositionsThrottled();
+      }
+    }
+    return;
+  }
+
+  if (message.type === "TOGGLE_MINIMIZE_FLOATING_WINDOW") {
+    const parentId = message.parentWindowId;
+    if (parentId) {
+      const state = getFloatingState(parentId);
+      state.minimized = message.minimized;
+      if (state.floatingWindowId) {
+        chrome.windows.update(state.floatingWindowId, {
+          height: state.minimized ? 42 : 140
+        }).catch(() => {});
+        saveWindowPositionsThrottled();
+      }
+    }
+    return;
+  }
+
+  if (message.type === "TRIGGER_REPORT_FROM_UI") {
+    if (activeMonitoredTabId) {
+      const session = sessions.get(activeMonitoredTabId);
+      if (session) {
+        chrome.tabs.get(activeMonitoredTabId).then((tab) => {
+          if (tab) triggerScan(session, tab, true);
+        }).catch(() => {});
+      }
+    }
+    return;
+  }
+
   const tabId = sender.tab?.id;
   if (!tabId) return;
   
@@ -1450,7 +1623,7 @@ function pollForAIResult(session: SecuritySession, incidentId: string, tabId: nu
           currentRisk !== "REPORT_SUCCESS" &&
           currentRisk !== "REPORT_DRAFTING"
         ) {
-          session.riskState = finalRisk;
+          session.riskState = finalRisk as any;
           if (tabId === activeMonitoredTabId) {
             chrome.tabs.sendMessage(tabId, {
               type: "STATE_UPDATE",

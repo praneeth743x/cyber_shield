@@ -52,7 +52,7 @@ const KNOWN_SAFE_DOMAINS = [
   "opera.com", "mozilla.org", "steampowered.com", "steamcommunity.com", "twitch.tv",
   "discord.com", "netflix.com", "spotify.com", "cloudflare.com", "linkedin.com",
   "instagram.com", "whatsapp.com", "zoom.us", "slack.com", "notion.so", "figma.com",
-  "adobe.com", "npmjs.com"
+  "adobe.com", "npmjs.com", "softonic.com", "cnet.com", "filehippo.com", "sourceforge.net", "uptodown.com", "malwarebytes.com", "virustotal.com"
 ];
 
 const BETTING_PLATFORM_DOMAINS = [

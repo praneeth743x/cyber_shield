@@ -1,4 +1,4 @@
-import type { Category, DetectionResult, Signal, IncidentInput } from "@cyberguard/shared";
+import type { Category, DetectionResult, Signal } from "@cyberguard/shared";
 
 interface Rule {
   category: Category;
@@ -8,20 +8,39 @@ interface Rule {
   type: string;
 }
 
-// Semantic Topic Groups (not direct malicious indicators, just category)
-const SEMANTIC_TOPICS: Record<string, { terms: string[], category: Category, weight: number }> = {
-  gambling_core: { terms: ["casino", "bookmaker", "sportsbook", "satta matka", "live roulette", "sports betting"], category: "BETTING_GAMBLING", weight: 3 },
-  gambling_secondary: { terms: ["jackpot", "slot machine", "blackjack table", "live dealer", "win real cash"], category: "BETTING_GAMBLING", weight: 1 },
-  adult_core: { terms: ["porn", "sex", "escort", "nsfw"], category: "INAPPROPRIATE_CONTENT", weight: 3 },
-  adult_secondary: { terms: ["18+", "age-restricted", "explicit adult"], category: "INAPPROPRIATE_CONTENT", weight: 1 }
+// Semantic Topic Groups with subcategory metadata
+export const SEMANTIC_TOPICS: Record<string, { terms: string[], category: Category, subcategory: string, weight: number }> = {
+  // PIRACY
+  movie_piracy: { terms: ["free movie download", "watch movie online free", "camrip", "hdrip 1080p", "web-dl movie", "download full movie free", "bollywood movie download", "hollywood movie download"], category: "PIRACY", subcategory: "movie_piracy", weight: 4 },
+  tv_piracy: { terms: ["free tv series download", "download all episodes free", "watch season online free", "hd tv pack download"], category: "PIRACY", subcategory: "tv_piracy", weight: 4 },
+  sports_piracy: { terms: ["free live sports stream", "watch epl live free", "ipl stream free online", "free ppv stream"], category: "PIRACY", subcategory: "sports_streaming_piracy", weight: 4 },
+  music_piracy: { terms: ["free mp3 download album", "download full album zip", "flac torrent download"], category: "PIRACY", subcategory: "music_piracy", weight: 4 },
+  software_piracy: { terms: ["cracked software free", "keygen activator", "license key bypass", "serial generator crack", "full cracked download"], category: "PIRACY", subcategory: "software_piracy", weight: 4 },
+  game_piracy: { terms: ["cracked game download", "fitgirl repack free", "steam rip cracked", "game crack fix"], category: "PIRACY", subcategory: "game_piracy", weight: 4 },
+  book_piracy: { terms: ["free pdf ebook download", "epub torrent free", "libgen book download"], category: "PIRACY", subcategory: "book_piracy", weight: 4 },
+  torrent_piracy: { terms: ["magnet:?xt=", "torrent file download", "piratebay mirror", "1337x torrent", "yts torrent", "rarbg torrent", "nyaa torrent"], category: "PIRACY", subcategory: "torrent_piracy", weight: 5 },
+
+  // GAMBLING / BETTING
+  gambling_core: { terms: ["casino", "bookmaker", "sportsbook", "satta matka", "live roulette", "sports betting", "satta king", "kalyan matka", "dragon vs tiger", "color prediction game", "aviator crash game"], category: "BETTING_GAMBLING", subcategory: "illegal_betting", weight: 4 },
+  gambling_secondary: { terms: ["jackpot", "slot machine", "blackjack table", "live dealer", "win real cash", "instant withdrawal betting"], category: "BETTING_GAMBLING", subcategory: "illegal_betting", weight: 2 },
+
+  // PHISHING & FRAUD
+  banking_phishing: { terms: ["verify your bank account", "update netbanking password", "sbi account suspended", "hdfc kyc update", "icici security alert"], category: "PHISHING", subcategory: "banking_phishing", weight: 5 },
+  kyc_phishing: { terms: ["pancard kyc mandatory", "aadhaar kyc update required", "complete kyc verification now", "sim card block alert"], category: "PHISHING", subcategory: "kyc_phishing", weight: 5 },
+  financial_fraud: { terms: ["guaranteed investment return", "double your crypto in 24h", "bitcoin multiplier", "unregistered broker trade", "refund processed click here"], category: "FINANCIAL_FRAUD", subcategory: "investment_scam", weight: 4 },
+
+  // MALWARE
+  malware_download: { terms: ["download installer now", "flash player update required", "codec required to play video", "browser update mandatory", "pc infected call support"], category: "MALWARE", subcategory: "malicious_download", weight: 5 },
+
+  // ADULT / INAPPROPRIATE
+  adult_core: { terms: ["porn", "xvideos", "pornhub", "chaturbate", "escort service", "explicit adult content"], category: "INAPPROPRIATE_CONTENT", subcategory: "adult_content", weight: 4 }
 };
 
-// Security Threat Rules (these indicate risk, not just category)
-const THREAT_RULES = [
-  { terms: ["verify your account", "urgent action required", "account suspended", "secure login", "verify identity"], risk: "HIGH" },
-  { terms: ["download installer", "virus detected", "system infected", "click here to clean"], risk: "CRITICAL" },
-  { terms: ["claim free giftcard", "you are the winner", "urgent wire transfer", "double your money"], risk: "HIGH" },
-  { terms: ["guaranteed return", "unregistered broker", "bitcoin multiplier"], risk: "HIGH" }
+// False positive protection phrases (educational, legal, news)
+const CONTEXTUAL_SAFE_PATTERNS = [
+  "piracy is illegal", "anti-piracy legislation", "copyright enforcement", "report piracy",
+  "protect software from piracy", "news report", "cybersecurity advisory", "how to avoid phishing",
+  "educational warning", "wikipedia page", "journalism", "press release"
 ];
 
 const KNOWN_SAFE_DOMAINS = [
@@ -40,6 +59,11 @@ const BETTING_PLATFORM_DOMAINS = [
   "1xlite", "1xbet", "bet365", "bet24", "betway", "dafabet", "melbet", "mostbet",
   "fairplay", "sky247", "lotus365", "parimatch", "cricbet", "playinexch", "casinoclub",
   "win55", "stake.com", "stake.bet"
+];
+
+const PIRACY_DOMAINS = [
+  "thepiratebay", "1337x", "yts.", "rarbg", "nyaa.si", "fmoviesz", "yify", "tamilrockers",
+  "filmyzilla", "ibomma", "movie4k", "watchseries", "putlocker", "kickass"
 ];
 
 export function generateSignals(session: any): DetectionResult {
@@ -97,29 +121,49 @@ export function generateSignals(session: any): DetectionResult {
   }
   const haystack = fullSessionText.toLowerCase();
 
-  const categoryScores: Record<string, number> = {};
+  // Contextual False Positive Check: if educational/news context, don't flag as malicious
+  const isContextuallySafeText = CONTEXTUAL_SAFE_PATTERNS.some(pat => haystack.includes(pat));
+
+  const categoryScores: Record<string, { score: number, subcategory: string }> = {};
   
-  for (const [key, topic] of Object.entries(SEMANTIC_TOPICS)) {
-    let matches = 0;
-    for (const term of topic.terms) {
-      if (haystack.includes(term.toLowerCase())) matches++;
-    }
-    if (matches > 0) {
-       categoryScores[topic.category] = (categoryScores[topic.category] || 0) + (matches * topic.weight);
+  if (!isContextuallySafeText || !isKnownSafeDomain) {
+    for (const [key, topic] of Object.entries(SEMANTIC_TOPICS)) {
+      let matches = 0;
+      for (const term of topic.terms) {
+        if (haystack.includes(term.toLowerCase())) matches++;
+      }
+      if (matches > 0) {
+        const existing = categoryScores[topic.category] || { score: 0, subcategory: topic.subcategory };
+        categoryScores[topic.category] = {
+          score: existing.score + (matches * topic.weight),
+          subcategory: topic.subcategory
+        };
+      }
     }
   }
 
   let finalCat: Category | "UNKNOWN" = "UNKNOWN";
+  let finalSubCat = "";
   let maxCatScore = 0;
   
-  for (const [cat, score] of Object.entries(categoryScores)) {
-    if (score >= 4 && score > maxCatScore) { 
-      maxCatScore = score;
+  for (const [cat, data] of Object.entries(categoryScores)) {
+    if (data.score >= 4 && data.score > maxCatScore) { 
+      maxCatScore = data.score;
       finalCat = cat as Category;
+      finalSubCat = data.subcategory;
     }
   }
 
-  // Domain pattern match for actual betting platforms
+  // Piracy Domain & Magnet Link Check
+  const isPiracyDomain = PIRACY_DOMAINS.some(d => hostname.includes(d)) || haystack.includes("magnet:?xt=");
+  if (isPiracyDomain && !isContextuallySafeText) {
+    finalCat = "PIRACY";
+    finalSubCat = finalSubCat || "torrent_piracy";
+    maxCatScore = Math.max(maxCatScore, 10);
+    maxRiskConf = Math.max(maxRiskConf, 0.9);
+  }
+
+  // Domain pattern match for betting platforms
   const BETTING_DOMAIN_REGEX = /(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|satta|matka|sportsbook|bookmaker|poker|slots|jackpot|roulette|aviator|rummy|winzo|daman|91club|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm)([-.\/]|$)/i;
   const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
 
@@ -132,6 +176,7 @@ export function generateSignals(session: any): DetectionResult {
   );
   if (isBettingPlatformDomain) {
     finalCat = "BETTING_GAMBLING";
+    finalSubCat = "illegal_betting";
     maxCatScore = Math.max(maxCatScore, 10);
     maxRiskConf = Math.max(maxRiskConf, 0.95);
   }
@@ -142,44 +187,20 @@ export function generateSignals(session: any): DetectionResult {
         source: "backend-detection",
         timestamp: Date.now(),
         confidence: Math.min(1.0, maxCatScore / 10),
-        evidence: { score: maxCatScore },
+        evidence: { score: maxCatScore, subcategory: finalSubCat },
         sessionId: session.sessionId || "unknown",
         documentId: session.currentDocumentId || "unknown",
         signalId: "sig_" + Math.random().toString(36).substring(2, 10),
         category: finalCat,
-        description: `Content pattern matched category ${finalCat.toLowerCase().replace(/_/g, " ")}.`,
-        metadata: {}
+        description: `Content pattern matched category ${finalCat.toLowerCase().replace(/_/g, " ")}${finalSubCat ? ' (' + finalSubCat + ')' : ''}.`,
+        metadata: { subcategory: finalSubCat }
       } as Signal);
 
-     // Only elevate risk if NOT a known safe domain AND (is a betting platform OR has transactional gambling terms)
      if (!isKnownSafeDomain) {
-       const hasTransactionalTerms = ["deposit cash", "withdrawal request", "signup bonus", "win real cash", "play for money"].some(t => haystack.includes(t));
-       if (isBettingPlatformDomain || (finalCat === "BETTING_GAMBLING" && hasTransactionalTerms) || finalCat === "PHISHING" || finalCat === "MALWARE") {
+       if (isBettingPlatformDomain || finalCat === "PIRACY" || finalCat === "PHISHING" || finalCat === "MALWARE") {
          maxRiskConf = Math.max(maxRiskConf, 0.88);
        }
      }
-  }
-
-  // 3. THREAT CONTENT ANALYSIS (Phishing/Scam/Malware words)
-  if (!isKnownSafeDomain) {
-    for (const rule of THREAT_RULES) {
-      if (rule.terms.some(t => haystack.includes(t.toLowerCase()))) {
-        const conf = rule.risk === "CRITICAL" ? 0.9 : 0.8;
-        maxRiskConf = Math.max(maxRiskConf, conf);
-        signals.push({
-          type: "THREAT_KEYWORD_MATCH",
-          source: "backend-detection",
-          timestamp: Date.now(),
-          confidence: conf,
-          evidence: { matched: true },
-          sessionId: session.sessionId || "unknown",
-          documentId: session.currentDocumentId || "unknown",
-          signalId: "sig_" + Math.random().toString(36).substring(2, 10),
-          description: `High-risk semantic patterns detected.`,
-          metadata: {}
-        } as Signal);
-      }
-    }
   }
 
   if (maxRiskConf >= 0.90) riskClassification = "CRITICAL";

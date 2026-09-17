@@ -7,8 +7,88 @@ export const categories = [
   "FINANCIAL_FRAUD",
   "BETTING_GAMBLING",
   "UNAUTHORIZED_REDIRECT",
-  "INAPPROPRIATE_CONTENT"
+  "INAPPROPRIATE_CONTENT",
+  "PIRACY",
+  "GAMBLING"
 ] as const;
+
+export enum ThreatCategoryEnum {
+  SAFE = "safe",
+  BANKING_PHISHING = "banking_phishing",
+  KYC_PHISHING = "kyc_phishing",
+  PAYMENT_FRAUD = "payment_fraud",
+  CUSTOMER_CARE_SCAM = "customer_care_scam",
+  SHOPPING_SCAM = "shopping_scam",
+  INVESTMENT_SCAM = "investment_scam",
+  JOB_SCAM = "job_scam",
+  LOAN_SCAM = "loan_scam",
+  GOVERNMENT_IMPERSONATION = "government_impersonation",
+  ECHALLAN_SCAM = "echallan_scam",
+  COURIER_SCAM = "courier_scam",
+  REFUND_SCAM = "refund_scam",
+  RECHARGE_BILL_SCAM = "recharge_bill_scam",
+  CREDENTIAL_PHISHING = "credential_phishing",
+  FAKE_CAPTCHA = "fake_captcha",
+  MALICIOUS_DOWNLOAD = "malicious_download",
+  MALVERTISING = "malvertising",
+  SEARCH_ENGINE_FRAUD = "search_engine_fraud",
+  BROWSER_NOTIFICATION_SCAM = "browser_notification_scam",
+  TECH_SUPPORT_SCAM = "tech_support_scam",
+  FAKE_ANTIVIRUS = "fake_antivirus",
+  GIVEAWAY_SCAM = "giveaway_scam",
+  LOTTERY_SCAM = "lottery_scam",
+  FORCED_REDIRECT = "forced_redirect",
+  POPUNDER_REDIRECT = "popunder_redirect",
+  URL_IMPERSONATION = "url_impersonation",
+  TYPOSQUATTING = "typosquatting",
+  FAKE_BROWSER_UPDATE = "fake_browser_update",
+  FAKE_DOCUMENT_VIEWER = "fake_document_viewer",
+  IDENTITY_HARVESTING = "identity_harvesting",
+
+  // MALWARE
+  MALWARE = "malware",
+  MALICIOUS_APK = "malicious_apk",
+  MALICIOUS_SCRIPT = "malicious_script",
+
+  // PIRACY
+  PIRACY = "piracy",
+  MOVIE_PIRACY = "movie_piracy",
+  TV_PIRACY = "tv_piracy",
+  SPORTS_STREAMING_PIRACY = "sports_streaming_piracy",
+  MUSIC_PIRACY = "music_piracy",
+  SOFTWARE_PIRACY = "software_piracy",
+  GAME_PIRACY = "game_piracy",
+  BOOK_PIRACY = "book_piracy",
+  UNAUTHORIZED_STREAMING = "unauthorized_streaming",
+  TORRENT_PIRACY = "torrent_piracy",
+
+  // GAMBLING
+  GAMBLING = "gambling",
+  ILLEGAL_BETTING = "illegal_betting",
+
+  // OTHER
+  SEXTORTION = "sextortion",
+  SOCIAL_IMPERSONATION = "social_impersonation",
+  TASK_SCAM = "task_scam",
+  WORK_FROM_HOME_SCAM = "work_from_home_scam"
+}
+
+export interface ThreatAssessment {
+  category: string;
+  subcategory?: string;
+  severity: "info" | "low" | "medium" | "high" | "critical";
+  confidence: number;
+  reasons: string[];
+  destinationUrl?: string;
+  timestamp: number;
+  isDynamicDestination?: boolean;
+}
+
+export interface ThreatState {
+  currentThreat?: ThreatAssessment;
+  preClickThreat?: ThreatAssessment;
+  lastNavigationThreat?: ThreatAssessment;
+}
 
 export const severities = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
 
@@ -132,6 +212,11 @@ export interface SecuritySession {
   eventCount?: number;
   visualEvidence?: VisualEvidence[];
   lastRedirectRisk?: RedirectRiskAnalysis;
+  threatState?: ThreatState;
+  navigationChain?: string[];
+  originUrl?: string;
+  originDomain?: string;
+  redirectLineage?: string;
 }
 
 export interface StructuredDecision {

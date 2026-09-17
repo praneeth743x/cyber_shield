@@ -131,6 +131,30 @@
                   }
                 ]
               }
+            },
+            {
+              "output": 0,
+              "conditions": {
+                "string": [
+                  {
+                    "value1": "={{$json.decision.finalCategory}}",
+                    "operation": "contains",
+                    "value2": "PIRACY"
+                  }
+                ]
+              }
+            },
+            {
+              "output": 0,
+              "conditions": {
+                "string": [
+                  {
+                    "value1": "={{$json.decision.finalCategory}}",
+                    "operation": "contains",
+                    "value2": "BETTING"
+                  }
+                ]
+              }
             }
           ]
         },

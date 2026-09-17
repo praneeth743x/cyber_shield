@@ -146,18 +146,29 @@ if (curHost.includes("cybercrime.gov.in")) {
     pauseMonitoring();
   });
 
+function sanitizeSensitiveText(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(/\b(?:\d[ -]*?){13,16}\b/g, "[REDACTED_CARD]")
+    .replace(/\b\d{3,4}\b(?=.*(?:cvv|cvc|security code))/gi, "[REDACTED_CVV]")
+    .replace(/\b\d{4,8}\b(?=.*(?:otp|one time password|pin))/gi, "[REDACTED_OTP]");
+}
+
 function sendContentEvent(eventType: string, context: any = {}, triggerScan: boolean = false, confidence: number = 1.0) {
   // CRITICAL: An inactive tab must NEVER send threat events or trigger scans
   if (!isTabCurrentlyActive()) {
     return;
   }
 
+  const rawText = document.body ? document.body.innerText.slice(0, 20000) : "";
+  const sanitizedText = sanitizeSensitiveText(rawText);
+
   chrome.runtime.sendMessage({
     type: "CONTENT_EVENT",
     eventType,
     documentId: currentDocumentId,
     pageTitle: document.title,
-    pageText: document.body ? document.body.innerText.slice(0, 20000) : "",
+    pageText: sanitizedText,
     context,
     triggerScan: isTabCurrentlyActive() && triggerScan,
     confidence
@@ -258,7 +269,15 @@ function captureAndSendContent(triggerScan = false) {
         BETTING_TEXT_REGEX.test(pageText) ||
         BETTING_TEXT_REGEX.test(pageTitle);
 
+      // 9. PIRACY / MEDIA / SOFTWARE PIRACY DETECTION
+      const PIRACY_DOMAINS = ["thepiratebay", "1337x", "yts.", "rarbg", "nyaa.si", "fmoviesz", "yify", "tamilrockers", "filmyzilla", "ibomma", "movie4k", "watchseries", "putlocker", "kickass"];
+      const piracyPatterns = /\b(free movie download|watch movie online free|camrip|hdrip 1080p|download full movie free|bollywood movie download|hollywood movie download|free tv series download|cracked software free|keygen activator|license key bypass|cracked game download|fitgirl repack|free pdf ebook download|torrent file download|magnet:\?xt=)\b/i;
+      const isPiracyContent = (PIRACY_DOMAINS.some(d => hostname.includes(d)) || piracyPatterns.test(pageText) || piracyPatterns.test(pageTitle)) && !pageText.includes("piracy is illegal") && !pageText.includes("anti-piracy");
+
       // --- SEND THREAT EVENTS ---
+      if (isPiracyContent) {
+        sendContentEvent("CONTENT_THREAT", { type: "PIRACY", subcategory: "movie_piracy", detail: "Piracy or unauthorized media download detected" }, true, 0.95);
+      }
       if (isBettingPlatform) {
         sendContentEvent("CONTENT_THREAT", { type: "ILLEGAL_BETTING", detail: "Illegal betting or gambling platform/app detected" }, true, 0.98);
       }
@@ -274,7 +293,7 @@ function captureAndSendContent(triggerScan = false) {
       if (hasAdultContent) {
         sendContentEvent("CONTENT_THREAT", { type: "INAPPROPRIATE_CONTENT", detail: "Adult/explicit content detected" }, true, 0.95);
       }
-      if (hasSuspiciousTLD && hasObfuscatedUrl && !hasFakeInstallPrompt && !isPhishing && !hasScamContent) {
+      if (hasSuspiciousTLD && hasObfuscatedUrl && !hasFakeInstallPrompt && !isPhishing && !hasScamContent && !isPiracyContent) {
         sendContentEvent("CONTENT_THREAT", { type: "SUSPICIOUS_SITE", detail: "Suspicious TLD with obfuscated URL" }, true, 0.80);
       }
     }
@@ -1302,8 +1321,26 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     barClass = "cg-bar-scanning";
   }
 
+  // Dual-Card / Stacked Threat Badges
+  let extraStackedBadges = "";
+  if ((effectiveState === "WARNING" || effectiveState === "HIGH_RISK" || effectiveState === "CONFIRMED_THREAT") && (hasPageRedirectTraps || (preClickAssessment && preClickAssessment.category))) {
+    const preCat = preClickAssessment?.isDynamicDestination ? "DESTINATION UNKNOWN (Dynamic Action)" : (preClickAssessment?.category || "UNAUTHORIZED_REDIRECT");
+    extraStackedBadges = `
+      <div class="cg-stacked-card">
+        <div class="cg-badge-row cg-badge-current">
+          <span>🛡️ CURRENT THREAT</span>
+          <span>${categoryLabel}</span>
+        </div>
+        <div class="cg-badge-row ${preClickAssessment?.isDynamicDestination ? 'cg-badge-unknown' : 'cg-badge-preclick'}">
+          <span>⚠️ PRE-CLICK WARNING</span>
+          <span>${preCat.replace(/_/g, " ")}</span>
+        </div>
+      </div>
+    `;
+  }
+
   // Avoid re-rendering identical HTML to prevent destroying active DOM nodes during user clicks
-  const renderSignature = `${effectiveState}_${title}_${sub}`;
+  const renderSignature = `${effectiveState}_${title}_${sub}_${extraStackedBadges ? 'stacked' : 'single'}`;
   if (container.getAttribute("data-last-sig") === renderSignature && container.querySelector(".cg-bar")) {
     return;
   }
@@ -1315,6 +1352,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
       <div class="cg-text">
         <div class="cg-title">${title}</div>
         <div class="cg-sub">${sub}</div>
+        ${extraStackedBadges}
       </div>
       ${actions ? `<div class="cg-actions">${actions}</div>` : ''}
     </div>

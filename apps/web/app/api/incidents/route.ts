@@ -224,18 +224,21 @@ export async function POST(req: NextRequest) {
         const n8nSecret = process.env.N8N_WEBHOOK_SECRET || process.env.CYBERGUARD_CALLBACK_SECRET || "";
 
         if (n8nWebhookUrl) {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 3000);
           fetch(n8nWebhookUrl, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
               "x-cyberguard-secret": n8nSecret
             },
+            signal: controller.signal,
             body: JSON.stringify({
               incidentId: incident.id,
               url: session.currentUrl,
               domain,
               pageTitle: incident.pageTitle,
-              pageText: incident.pageText,
+              pageText: (incident.pageText || "").replace(/\b(?:\d[ -]*?){13,16}\b/g, "[REDACTED_CARD]").replace(/\b\d{3,4}\b(?=.*(?:cvv|cvc|security code))/gi, "[REDACTED_CVV]").replace(/\b\d{4,8}\b(?=.*(?:otp|one time password|pin))/gi, "[REDACTED_OTP]"),
               category: incident.category,
               severity: incident.severity,
               confidence: incident.confidence,
@@ -243,9 +246,12 @@ export async function POST(req: NextRequest) {
               screenshotBase64,
               isSuspicious: true,
               session: session,
+              threatState: session.threatState,
+              navigationChain: session.navigationChain,
               signals: detectionResult.signals
             })
           }).then(res => {
+              clearTimeout(timeoutId);
               if (res.ok) {
                  dispatchStatus = "DISPATCHED";
                  console.log(`[CG-TRACE][N8N_START] tab=${session.tabId} incidentId=${incident.id}`);
@@ -253,7 +259,8 @@ export async function POST(req: NextRequest) {
                  console.log(`[CG-TRACE][ERROR] tab=${session.tabId} stage=N8N_DISPATCH error=HTTP_${res.status}`);
               }
           }).catch(err => {
-              console.log(`[CG-TRACE][ERROR] tab=${session.tabId} stage=N8N_DISPATCH error=${err.message}`);
+              clearTimeout(timeoutId);
+              console.log(`[CG-TRACE][ERROR] tab=${session.tabId} stage=N8N_DISPATCH error=${err.message} (local fallback active)`);
           });
         }
 

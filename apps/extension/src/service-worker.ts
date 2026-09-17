@@ -572,7 +572,13 @@ function createSession(tabId: number, url: string = ""): SecuritySession {
     categoryConfidence: 0,
     classification: "UNKNOWN",
     createdAt: Date.now(),
-    lastUpdatedAt: Date.now()
+    lastUpdatedAt: Date.now(),
+    threatState: {
+      currentThreat: undefined,
+      preClickThreat: undefined,
+      lastNavigationThreat: undefined
+    },
+    navigationChain: url ? [url] : []
   };
   sessions.set(tabId, session);
   logTrace(session, "SESSION_CREATED", { url });

@@ -54,7 +54,7 @@ export default function AdminDashboardClient({
       }
     };
 
-    const timer = setInterval(poll, 5000);
+    const timer = setInterval(poll, 10000);
     return () => {
       isMounted = false;
       clearInterval(timer);

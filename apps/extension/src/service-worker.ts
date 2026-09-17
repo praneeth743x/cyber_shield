@@ -1073,15 +1073,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "INITIATE_NCRP_REPORT" || message.type === "SUBMIT_REPORT" || message.type === "PREFLIGHT_RESOLVE_REDIRECT") {
     activeMonitoredTabId = tabId;
   } else {
-    // If sender.tab is active according to Chrome, keep activeMonitoredTabId aligned
-    if (sender.tab?.active && activeMonitoredTabId !== tabId) {
+    if (sender.tab?.active) {
       activeMonitoredTabId = tabId;
-    }
-
-    // STRICT RULE: If tab is not the active monitored tab, IGNORE COMPLETELY for background events!
-    if (activeMonitoredTabId !== null && tabId !== activeMonitoredTabId) {
-      console.log(`[CyberShield] IGNORE INACTIVE TAB tab=${tabId}`);
-      chrome.tabs.sendMessage(tabId, { type: "STOP_MONITORING" }).catch(() => {});
+    } else if (activeMonitoredTabId !== null && tabId !== activeMonitoredTabId) {
+      console.log(`[CyberShield] IGNORE INACTIVE BACKGROUND TAB tab=${tabId}`);
       return;
     }
   }

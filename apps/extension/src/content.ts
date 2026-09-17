@@ -181,7 +181,8 @@ function captureAndSendContent(triggerScan = false) {
   if (!isTabCurrentlyActive()) return;
 
   chrome.storage.local.get(["userIdentity", "isOnboarded"], (data) => {
-    if (!data.userIdentity || !data.userIdentity.email || !data.isOnboarded || !isTabCurrentlyActive()) {
+    const isAuthenticated = Boolean(data.isOnboarded || (data.userIdentity && data.userIdentity.email));
+    if (!isAuthenticated || !isTabCurrentlyActive()) {
       return;
     }
     const currentUrl = window.location.href.toLowerCase();
@@ -978,7 +979,8 @@ function renderSafetyBar(state: string, result?: any, referenceId?: string, msg?
     return;
   }
   chrome.storage.local.get(["userIdentity", "isOnboarded"], (data) => {
-    if (!data.userIdentity || !data.isOnboarded || !isTabCurrentlyActive() || window.location.pathname.includes('/auth/extension-login')) {
+    const isAuthenticated = Boolean(data.isOnboarded || (data.userIdentity && data.userIdentity.email));
+    if (!isAuthenticated || !isTabCurrentlyActive() || window.location.pathname.includes('/auth/extension-login')) {
       deactivateTabUI();
       return;
     }

@@ -73,8 +73,10 @@ function getFloatingState(parentWindowId: number): FloatingWindowState {
   return state;
 }
 
+let isCreatingWindow = false;
+
 async function ensureFloatingWindow(parentWindowId: number) {
-  if (!parentWindowId || parentWindowId === chrome.windows.WINDOW_ID_NONE) return;
+  if (!parentWindowId || parentWindowId === chrome.windows.WINDOW_ID_NONE || isCreatingWindow) return;
 
   const state = getFloatingState(parentWindowId);
   if (state.floatingWindowId) {
@@ -86,6 +88,16 @@ async function ensureFloatingWindow(parentWindowId: number) {
     }
   }
 
+  try {
+    const parentWin = await chrome.windows.get(parentWindowId);
+    if (!parentWin || parentWin.type !== "normal") {
+      return; // Do NOT spawn floating windows for non-normal windows (popups/panels)!
+    }
+  } catch {
+    return;
+  }
+
+  isCreatingWindow = true;
   try {
     const createdWin = await chrome.windows.create({
       url: `floating.html?parentWindowId=${parentWindowId}`,
@@ -101,9 +113,10 @@ async function ensureFloatingWindow(parentWindowId: number) {
     }
   } catch (err) {
     console.warn("[CyberShield] Floating window creation:", err);
+  } finally {
+    isCreatingWindow = false;
   }
 
-  // Also ensure Chrome Side Panel is enabled for this window
   if (chrome.sidePanel) {
     chrome.sidePanel.setOptions({
       path: "floating.html",
@@ -1028,6 +1041,9 @@ chrome.windows.onFocusChanged.addListener(async (windowId) => {
   console.log(`[WINDOW_FOCUS_CHANGED]\nwindowId=${windowId}\nfocused=true`);
 
   try {
+    const win = await chrome.windows.get(windowId);
+    if (!win || win.type !== "normal") return; // Ignore focus changes on floating popups/panels!
+
     const [tab] = await chrome.tabs.query({ active: true, windowId });
     if (tab && tab.id !== undefined) {
       await switchActiveTab(tab.id, tab.url);

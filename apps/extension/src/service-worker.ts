@@ -641,7 +641,7 @@ async function monitorActiveTab(tabId: number, url?: string) {
     console.log(`[ACTIVE_MONITORING_STARTED]\ntabId=${tabId}\nsessionId=${session.sessionId}`);
   }
 
-  // Instruct content script to activate and unhide UI
+  // Instruct content script to activate
   chrome.tabs.sendMessage(tabId, {
     type: "START_MONITORING",
     riskState: session.riskState || "SAFE",
@@ -649,6 +649,13 @@ async function monitorActiveTab(tabId: number, url?: string) {
     referenceId: session.sessionId,
     isResume
   }).catch(() => {});
+
+  broadcastToFloatingUI(currentFocusedWindowId, {
+    riskState: session.riskState || "SAFE",
+    result: session.classification !== "UNKNOWN" ? { category: session.category, confidence: session.categoryConfidence } : undefined,
+    url: session.currentUrl || url,
+    domain: extractDomain(session.currentUrl || url)
+  });
 
   if (isChromeFocused) {
     try {
@@ -1270,6 +1277,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   
   let session = sessions.get(tabId);
   if (!session) session = createSession(tabId, sender.tab?.url);
+
+  if (message.type === "CONTENT_STATE_UPDATE") {
+    if (session) {
+      if (message.riskState) session.riskState = message.riskState;
+      broadcastToFloatingUI(currentFocusedWindowId, {
+        riskState: session.riskState,
+        result: message.result || { category: session.category, confidence: session.categoryConfidence },
+        domain: extractDomain(session.currentUrl),
+        url: session.currentUrl,
+        customTitle: message.msg?.customTitle,
+        customSub: message.msg?.customSub,
+        customBarClass: message.msg?.customBarClass
+      });
+    }
+    return;
+  }
 
   if (message.type === "PREFLIGHT_RESOLVE_REDIRECT") {
     const { targetUrl, context, sourceUrl } = message;

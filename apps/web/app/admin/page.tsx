@@ -19,6 +19,10 @@ export default function AdminIntelligencePortal() {
       if (!mounted) return;
       try {
         const adminData = await fetchAdminData(accessToken);
+        if (adminData.serverError) {
+          if (mounted) setError(adminData.serverError);
+          return;
+        }
         if (mounted) setData(adminData);
       } catch (err: any) {
         if (mounted) setError(err.message || "Failed to verify Google access.");

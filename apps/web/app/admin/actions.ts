@@ -6,13 +6,15 @@ import { supabaseAdmin } from "@/lib/supabase";
 export async function fetchAdminData(token: string, dateStr?: string, activeFilter: string = "ALL") {
   const { data, error } = await supabaseAdmin().auth.getUser(token);
   if (error || !data.user) {
-    throw new Error("Unauthorized: Invalid Google token");
+    return { serverError: "Unauthorized: Invalid Google token" };
   }
 
   const ADMIN_EMAIL = "praneeth743x@gmail.com";
   if (data.user.email !== ADMIN_EMAIL) {
-    throw new Error(`Access Denied: ${data.user.email} does not have admin privileges.`);
+    return { serverError: `Access Denied: ${data.user.email} does not have admin privileges.` };
   }
+
+  try {
 
   let dateFilter: any = {};
   let incidentFilter: any = {};
@@ -58,6 +60,9 @@ export async function fetchAdminData(token: string, dateStr?: string, activeFilt
     initialAuditEvents: JSON.parse(JSON.stringify(auditData)),
     user: data.user
   };
+  } catch (e: any) {
+    return { serverError: `Database Error: ${e.message}` };
+  }
 }
 
 export async function addPortal(token: string, name: string, officialUrl: string, officialEmail: string, submissionMode: string, supportedCategories: string[]) {

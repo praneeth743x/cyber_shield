@@ -94,13 +94,21 @@ async function ensureFloatingWindow(parentWindowId: number) {
       height: state.minimized ? 42 : (state.height || 140),
       left: state.x || 20,
       top: state.y || 80,
-      focused: false
+      focused: true
     });
     if (createdWin && createdWin.id) {
       state.floatingWindowId = createdWin.id;
     }
   } catch (err) {
     console.warn("[CyberShield] Floating window creation:", err);
+  }
+
+  // Also ensure Chrome Side Panel is enabled for this window
+  if (chrome.sidePanel) {
+    chrome.sidePanel.setOptions({
+      path: "floating.html",
+      enabled: true
+    }).catch(() => {});
   }
 }
 

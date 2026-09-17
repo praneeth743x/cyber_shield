@@ -11,8 +11,12 @@
     "identity",
     "webNavigation",
     "downloads",
-    "declarativeNetRequest"
+    "declarativeNetRequest",
+    "sidePanel"
   ],
+  "side_panel": {
+    "default_path": "floating.html"
+  },
   "host_permissions": [
     "<all_urls>"
   ],

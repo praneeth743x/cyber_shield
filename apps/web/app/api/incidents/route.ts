@@ -124,7 +124,12 @@ export async function POST(req: NextRequest) {
                 storagePath: evidence.storagePath,
                 mimeType: evidence.mimeType,
                 hash: evidence.hash,
-                metadata: { capturedBy: "chrome-extension", size: evidence.size, sessionId: session.sessionId }
+                metadata: {
+                  capturedBy: "chrome-extension",
+                  size: evidence.size,
+                  sessionId: session.sessionId,
+                  screenshotDataUrl: body.screenshot
+                }
               }
             });
           } catch (evErr: any) {
@@ -132,17 +137,59 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        // 6. Asynchronous Deep AI Analysis via n8n
-        // We do NOT block the response. We trigger webhook in background.
+        // 6. Direct Gemini Multimodal AI Analysis & n8n Async Dispatch
         if (session.createdAt) {
           t = String(Date.now() - session.createdAt);
         }
         console.log(`[CG-TRACE][AI_TRIGGER] tab=${session.tabId} t=${t}ms incidentId=${incident.id}`);
-        
-        
         console.log(`[AI_EVIDENCE_RECEIVED] hasScreenshot=${!!screenshotBase64} mimeType=image/jpeg imageBytes=${screenshotBase64.length} textLength=${incident.pageText ? incident.pageText.length : 0}`);
-        let dispatchStatus = "N8N_NOT_CONFIGURED";
 
+        // Async Server-side Gemini Vision/Text AI Evaluation
+        const geminiApiKey = process.env.GEMINI_API_KEY || "AQ.Ab8RN6JIUpzGr1wALEXtGLoR5exX2xJ2DOMa6SFcffrclxkOsw";
+        if (geminiApiKey) {
+          (async () => {
+            try {
+              const promptText = `Analyze this webpage screenshot and page text for cyber security threats. Check for: 1. ILLEGAL_BETTING (betting, casino, satta), 2. PHISHING_SCAM (credential theft, bank scam), 3. MALWARE_DISTRIBUTION (fake download/install/update button), 4. INAPPROPRIATE_CONTENT (adult content). Return JSON: {"isThreat": boolean, "category": "ILLEGAL_BETTING" | "PHISHING_SCAM" | "MALWARE_DISTRIBUTION" | "INAPPROPRIATE_CONTENT" | "SAFE", "severity": "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "SAFE", "reason": "concise description of visual and text evidence"}`;
+              const models = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-2.0-flash"];
+              for (const m of models) {
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${geminiApiKey}`;
+                const parts: any[] = [{ text: `${promptText}\nURL: ${session.currentUrl}\nTitle: ${incident.pageTitle}\nText: ${(incident.pageText || '').slice(0, 1000)}` }];
+                if (screenshotBase64) {
+                  parts.push({ inline_data: { mime_type: "image/jpeg", data: screenshotBase64 } });
+                }
+                const res = await fetch(url, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ contents: [{ parts }], generationConfig: { response_mime_type: "application/json" } })
+                });
+                if (res.ok) {
+                  const gData = await res.json();
+                  const txt = gData.candidates?.[0]?.content?.parts?.[0]?.text;
+                  if (txt) {
+                    const parsedAi = JSON.parse(txt);
+                    let mappedCat = parsedAi.category || incident.category;
+                    if (mappedCat === "BETTING_GAMBLING") mappedCat = "ILLEGAL_BETTING";
+                    await prisma.incident.update({
+                      where: { id: incident.id },
+                      data: {
+                        aiAnalysisStatus: "COMPLETED",
+                        aiReason: parsedAi.reason || "Gemini AI multimodal evaluation completed.",
+                        category: mappedCat as any,
+                        severity: (parsedAi.severity && parsedAi.severity !== "SAFE" ? parsedAi.severity : incident.severity) as any,
+                      }
+                    });
+                    console.log(`[API_INCIDENTS][AI_COMPLETED] incidentId=${incident.id} cat=${mappedCat} sev=${parsedAi.severity}`);
+                    break;
+                  }
+                }
+              }
+            } catch (aiErr: any) {
+              console.warn("[API_INCIDENTS] Server AI evaluation notice:", aiErr.message);
+            }
+          })();
+        }
+
+        let dispatchStatus = "N8N_NOT_CONFIGURED";
         const n8nWebhookUrl = process.env.N8N_WEBHOOK_URL || "http://localhost:5678/webhook/cyberguard";
         const n8nSecret = process.env.N8N_WEBHOOK_SECRET || process.env.CYBERGUARD_CALLBACK_SECRET || "";
 

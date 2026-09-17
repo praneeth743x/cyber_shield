@@ -1545,44 +1545,49 @@ Return ONLY a JSON object with this exact structure (no markdown, no extra text)
     let parsed: any = null;
     let engineUsed = "Gemini";
 
-    // 1. PRIMARY: Google Gemini 3.6 Flash Vision API
-    try {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${apiKey}`;
-      const geminiRes = await fetch(geminiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: promptText },
-                {
-                  inline_data: {
-                    mime_type: "image/jpeg",
-                    data: base64
+    // 1. PRIMARY: Google Gemini Vision API (try valid models in order)
+    const geminiModels = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-2.0-flash"];
+    for (const modelName of geminiModels) {
+      if (parsed) break;
+      try {
+        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+        const geminiRes = await fetch(geminiUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: promptText },
+                  {
+                    inline_data: {
+                      mime_type: "image/jpeg",
+                      data: base64
+                    }
                   }
-                }
-              ]
+                ]
+              }
+            ],
+            generationConfig: {
+              response_mime_type: "application/json"
             }
-          ],
-          generationConfig: {
-            response_mime_type: "application/json"
-          }
-        })
-      });
+          })
+        });
 
-      if (geminiRes.ok) {
-        const geminiData = await geminiRes.json();
-        const candidateText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (candidateText) {
-          parsed = JSON.parse(candidateText);
-          console.log("[CyberShield] Google Gemini Vision API analysis successful!");
+        if (geminiRes.ok) {
+          const geminiData = await geminiRes.json();
+          const candidateText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (candidateText) {
+            parsed = JSON.parse(candidateText);
+            engineUsed = `Gemini (${modelName})`;
+            console.log(`[CyberShield] Google Gemini Vision API (${modelName}) analysis successful!`);
+          }
+        } else {
+          console.warn(`[CyberShield] Gemini API (${modelName}) HTTP ${geminiRes.status}.`);
         }
-      } else {
-        console.warn(`[CyberShield] Gemini API HTTP ${geminiRes.status}. Checking local fallback.`);
+      } catch (gErr: any) {
+        console.warn(`[CyberShield] Gemini API (${modelName}) fetch error:`, gErr.message);
       }
-    } catch (gErr: any) {
-      console.warn("[CyberShield] Gemini API fetch error:", gErr.message);
     }
 
     // 2. SECONDARY: Local Ollama / Proxy fallback if Gemini network was unavailable
@@ -1647,6 +1652,7 @@ Return ONLY a JSON object with this exact structure (no markdown, no extra text)
         if (session.riskState !== "CONFIRMED_THREAT") {
           session.riskState = "WARNING";
         }
+        addSignal(session, "VISUAL_THREAT_DETECTED", parsed.confidence || 0.9, `${engineUsed}: ${finding}`, { category, severity });
         console.log(`[SAFETY_BAR_UPDATED]\ntabId=${session.tabId}\nstate=${session.riskState}`);
 
         if (tab.id === activeMonitoredTabId) {
@@ -1661,6 +1667,19 @@ Return ONLY a JSON object with this exact structure (no markdown, no extra text)
             referenceId: session.sessionId
           }).catch(() => undefined);
         }
+
+        // Auto-post threat incident to backend DB so Admin Portal receives real-time evidence
+        chrome.storage.local.get(["userIdentity"], (uData) => {
+          const uToken = uData.userIdentity || null;
+          if (uToken && uToken.email) {
+            let backendTarget = BACKEND_BASE;
+            fetch(`${backendTarget}/api/incidents`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ session, userToken: uToken, screenshot: screenshotDataUrl })
+            }).catch(e => console.warn("[CyberShield] Incident auto-post notice:", e.message));
+          }
+        });
       } else if (severity === "SAFE" || severity === "LOW") {
         if (session.riskState === "SCANNING" || session.riskState === "UNKNOWN") {
           session.riskState = "SAFE";

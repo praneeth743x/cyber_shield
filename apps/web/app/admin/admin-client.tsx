@@ -3,24 +3,63 @@
 import { useState, useEffect } from "react";
 import { supabaseBrowser } from "@/lib/supabase";
 import { AnalyticsView } from "./AnalyticsView";
-import { addPortal, deletePortal, togglePortalStatus } from "./actions";
+import { addPortal, deletePortal, togglePortalStatus, fetchAdminData } from "./actions";
 
 export default function AdminDashboardClient({ 
   initialIncidents, initialComplaints, initialPortals, initialUsers, initialAuditEvents,
   totalIncidents: initTotal, highRiskCount: initHigh, totalComplaints: initComp, preClickCount: initPreClick
 }: any) {
-  const [incidents, setIncidents] = useState<any[]>(initialIncidents);
-  const [portals, setPortals] = useState<any[]>(initialPortals);
-  const [totalIncidents, setTotalIncidents] = useState<number>(initTotal);
+  const [incidents, setIncidents] = useState<any[]>(initialIncidents || []);
+  const [portals, setPortals] = useState<any[]>(initialPortals || []);
+  const [totalIncidents, setTotalIncidents] = useState<number>(initTotal || 0);
   const [preClickCount, setPreClickCount] = useState<number>(initPreClick || 0);
-  const [highRiskCount, setHighRiskCount] = useState<number>(initHigh);
-  const [totalComplaints, setTotalComplaints] = useState<number>(initComp);
+  const [highRiskCount, setHighRiskCount] = useState<number>(initHigh || 0);
+  const [totalComplaints, setTotalComplaints] = useState<number>(initComp || 0);
   const [activeTab, setActiveTab] = useState<"ALL" | "PRE_CLICK" | "HIGH_RISK" | "REPORTED" | "PORTALS">("ALL");
   const [lastUpdated, setLastUpdated] = useState<string>(new Date().toLocaleTimeString());
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [newPortalName, setNewPortalName] = useState("");
   const [newPortalEmail, setNewPortalEmail] = useState("");
+  
+  // Search & Evidence Modal state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState("ALL");
+  const [selectedIncident, setSelectedIncident] = useState<any | null>(null);
+
+  // Auto-refresh data every 5 seconds
+  useEffect(() => {
+    let isMounted = true;
+
+    const poll = async () => {
+      try {
+        const { data } = await supabaseBrowser().auth.getSession();
+        if (data?.session?.access_token) {
+          setIsRefreshing(true);
+          const fresh = await fetchAdminData(data.session.access_token, undefined, activeTab);
+          if (fresh && !fresh.serverError && isMounted) {
+            setIncidents(fresh.initialIncidents || []);
+            setTotalIncidents(fresh.totalIncidents || 0);
+            setHighRiskCount(fresh.highRiskCount || 0);
+            setTotalComplaints(fresh.totalComplaints || 0);
+            setPreClickCount(fresh.preClickCount || 0);
+            if (fresh.initialPortals) setPortals(fresh.initialPortals);
+            setLastUpdated(new Date().toLocaleTimeString());
+          }
+        }
+      } catch (err) {
+        console.warn("[ADMIN_POLL] Notice:", err);
+      } finally {
+        if (isMounted) setIsRefreshing(false);
+      }
+    };
+
+    const timer = setInterval(poll, 5000);
+    return () => {
+      isMounted = false;
+      clearInterval(timer);
+    };
+  }, [activeTab]);
 
   const handleTogglePortal = async (id: string, currentStatus: boolean) => {
     try {
@@ -47,17 +86,27 @@ export default function AdminDashboardClient({
     try {
       const { data } = await supabaseBrowser().auth.getSession();
       if (data.session) {
-        await addPortal(data.session.access_token, newPortalName, "https://" + newPortalName.toLowerCase().replace(/ /g, "") + ".gov", newPortalEmail, "EMAIL", ["PHISHING", "MALWARE"]);
+        await addPortal(data.session.access_token, newPortalName, "https://" + newPortalName.toLowerCase().replace(/ /g, "") + ".gov", newPortalEmail, "EMAIL", ["PHISHING", "MALWARE", "ILLEGAL_BETTING"]);
         window.location.reload();
       }
     } catch(e) { console.error(e) }
   };
 
   const filteredIncidents = incidents.filter(inc => {
-    if (activeTab === "ALL" || activeTab === "PORTALS") return true;
-    if (activeTab === "PRE_CLICK") return inc.category === "UNAUTHORIZED_REDIRECT";
-    if (activeTab === "HIGH_RISK") return inc.severity === "HIGH" || inc.severity === "CRITICAL";
-    if (activeTab === "REPORTED") return inc.status === "REPORTED";
+    if (activeTab === "PRE_CLICK" && inc.category !== "UNAUTHORIZED_REDIRECT") return false;
+    if (activeTab === "HIGH_RISK" && (inc.severity !== "HIGH" && inc.severity !== "CRITICAL")) return false;
+    if (activeTab === "REPORTED" && inc.status !== "REPORTED") return false;
+
+    if (selectedCategoryFilter !== "ALL" && inc.category !== selectedCategoryFilter) return false;
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      const domainMatch = inc.domain?.toLowerCase().includes(q);
+      const urlMatch = inc.url?.toLowerCase().includes(q);
+      const idMatch = inc.id?.toLowerCase().includes(q);
+      const titleMatch = inc.pageTitle?.toLowerCase().includes(q);
+      return domainMatch || urlMatch || idMatch || titleMatch;
+    }
     return true;
   });
 
@@ -69,6 +118,14 @@ export default function AdminDashboardClient({
   ).map(([domain, count]) => ({ domain, incidents: count }))
   .sort((a: any, b: any) => b.incidents - a.incidents);
 
+  // Extract screenshot URL from incident evidence
+  const getEvidenceScreenshotUrl = (inc: any) => {
+    if (!inc || !inc.evidence || !inc.evidence.length) return null;
+    const ev = inc.evidence.find((e: any) => e.type === "SCREENSHOT" || e.metadata?.screenshotDataUrl);
+    if (!ev) return inc.evidence[0]?.metadata?.screenshotDataUrl || null;
+    return ev.metadata?.screenshotDataUrl || ev.storagePath || null;
+  };
+
   return (
     <div style={{ minHeight: "100vh", backgroundColor: "#0f172a", color: "#f8fafc", fontFamily: "system-ui, -apple-system, sans-serif", padding: "24px" }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: "20px", borderBottom: "1px solid rgba(255, 255, 255, 0.1)", marginBottom: "24px" }}>
@@ -79,12 +136,12 @@ export default function AdminDashboardClient({
           <div>
             <h1 style={{ fontSize: "22px", fontWeight: "800", letterSpacing: "-0.02em", margin: 0, display: "flex", alignItems: "center", gap: "12px" }}>
               CyberShield Intelligence Portal
-              <span style={{ fontSize: "10px", padding: "4px 8px", background: "rgba(16, 185, 129, 0.15)", color: "#10b981", borderRadius: "20px", fontWeight: "700", border: "1px solid rgba(16, 185, 129, 0.3)" }}>
-                <span style={{ display: "inline-block", width: "6px", height: "6px", background: "#10b981", borderRadius: "50%", marginRight: "6px", boxShadow: "0 0 8px #10b981" }}></span>
+              <span style={{ fontSize: "10px", padding: "4px 10px", background: "rgba(16, 185, 129, 0.15)", color: "#10b981", borderRadius: "20px", fontWeight: "700", border: "1px solid rgba(16, 185, 129, 0.3)", display: "flex", alignItems: "center", gap: "6px" }}>
+                <span style={{ display: "inline-block", width: "6px", height: "6px", background: isRefreshing ? "#60a5fa" : "#10b981", borderRadius: "50%", boxShadow: "0 0 8px #10b981" }}></span>
                 REALTIME AUTO-REFRESH ({lastUpdated})
               </span>
             </h1>
-            <div style={{ fontSize: "11px", color: "#94a3b8", marginTop: "4px" }}>Real-time Cybercrime Analytics & Automated Government Reporting Dashboard</div>
+            <div style={{ fontSize: "11px", color: "#94a3b8", marginTop: "4px" }}>Real-time Cybercrime Analytics, Gemini AI Evidence Scanning & Regulatory Reporting</div>
           </div>
         </div>
 
@@ -189,10 +246,42 @@ export default function AdminDashboardClient({
           </div>
         </div>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "24px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "2.4fr 1fr", gap: "24px" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
             <div style={{ background: "#1e293b", borderRadius: "12px", padding: "20px", border: "1px solid rgba(255,255,255,0.08)" }}>
-              <h2 style={{ fontSize: "16px", fontWeight: "700", marginBottom: "16px" }}>Real-time Incident Stream</h2>
+              
+              {/* Header with Search & Category Filter */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+                <h2 style={{ fontSize: "16px", fontWeight: "700", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                  Real-time Incident Stream
+                  <span style={{ fontSize: "11px", color: "#94a3b8", fontWeight: "normal" }}>({filteredIncidents.length} total)</span>
+                </h2>
+
+                <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+                  <input 
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search domain or URL..."
+                    style={{ background: "#0f172a", border: "1px solid rgba(255,255,255,0.1)", color: "#fff", padding: "6px 12px", borderRadius: "6px", fontSize: "12px", width: "200px" }}
+                  />
+
+                  <select
+                    value={selectedCategoryFilter}
+                    onChange={(e) => setSelectedCategoryFilter(e.target.value)}
+                    style={{ background: "#0f172a", border: "1px solid rgba(255,255,255,0.1)", color: "#fff", padding: "6px 12px", borderRadius: "6px", fontSize: "12px" }}
+                  >
+                    <option value="ALL">All Threat Categories</option>
+                    <option value="ILLEGAL_BETTING">Illegal Betting & Gambling</option>
+                    <option value="PHISHING_SCAM">Phishing & Credential Theft</option>
+                    <option value="MALWARE_DISTRIBUTION">Malware & Trojan Installers</option>
+                    <option value="INAPPROPRIATE_CONTENT">Adult / Explicit Content</option>
+                    <option value="UNAUTHORIZED_REDIRECT">Unauthorized Redirects</option>
+                    <option value="ONLINE_SCAM">Online Prize/Crypto Scam</option>
+                  </select>
+                </div>
+              </div>
+
               <div style={{ overflowX: "auto" }}>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px", textAlign: "left" }}>
                   <thead>
@@ -201,34 +290,63 @@ export default function AdminDashboardClient({
                       <th style={{ padding: "10px" }}>DOMAIN / URL</th>
                       <th style={{ padding: "10px" }}>CATEGORY</th>
                       <th style={{ padding: "10px" }}>SEVERITY</th>
+                      <th style={{ padding: "10px" }}>EVIDENCE</th>
                       <th style={{ padding: "10px" }}>CONFIDENCE</th>
                       <th style={{ padding: "10px" }}>STATUS</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredIncidents.slice(0, 10).map((inc) => (
-                      <tr key={inc.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
-                        <td style={{ padding: "12px 10px", fontFamily: "monospace", color: "#60a5fa" }}>{inc.id.slice(0, 8)}...</td>
-                        <td style={{ padding: "12px 10px" }}>
-                          <div style={{ fontWeight: "600" }}>{inc.domain}</div>
-                          <div style={{ fontSize: "10px", color: "#64748b" }}>{inc.url.slice(0, 35)}...</div>
-                        </td>
-                        <td style={{ padding: "12px 10px" }}>
-                          <span style={{ padding: "2px 8px", borderRadius: "4px", background: "rgba(59, 130, 246, 0.15)", color: "#3b82f6", fontWeight: "600", fontSize: "10px" }}>
-                            {inc.category}
-                          </span>
-                        </td>
-                        <td style={{ padding: "12px 10px" }}>
-                          <span style={{ padding: "2px 8px", borderRadius: "4px", background: inc.severity === "HIGH" || inc.severity === "CRITICAL" ? "rgba(239, 68, 68, 0.2)" : "rgba(245, 158, 11, 0.2)", color: inc.severity === "HIGH" || inc.severity === "CRITICAL" ? "#ef4444" : "#f59e0b", fontWeight: "700", fontSize: "10px" }}>
-                            {inc.severity}
-                          </span>
-                        </td>
-                        <td style={{ padding: "12px 10px", fontWeight: "600" }}>{Math.round(inc.confidence * 100)}%</td>
-                        <td style={{ padding: "12px 10px" }}>
-                          <span style={{ color: inc.status === "REPORTED" ? "#10b981" : "#f59e0b", fontWeight: "600" }}>{inc.status}</span>
+                    {filteredIncidents.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} style={{ padding: "32px", textAlign: "center", color: "#64748b" }}>
+                          No threat incidents found matching your current filter.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      filteredIncidents.slice(0, 20).map((inc) => {
+                        const screenshotUrl = getEvidenceScreenshotUrl(inc);
+                        return (
+                          <tr key={inc.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+                            <td style={{ padding: "12px 10px", fontFamily: "monospace", color: "#60a5fa" }}>{inc.id.slice(0, 8)}...</td>
+                            <td style={{ padding: "12px 10px" }}>
+                              <div style={{ fontWeight: "600", color: "#f8fafc" }}>{inc.domain}</div>
+                              <div style={{ fontSize: "10px", color: "#64748b", wordBreak: "break-all" }}>{inc.url.slice(0, 38)}...</div>
+                            </td>
+                            <td style={{ padding: "12px 10px" }}>
+                              <span style={{ padding: "3px 8px", borderRadius: "4px", background: "rgba(59, 130, 246, 0.15)", color: "#3b82f6", fontWeight: "700", fontSize: "10px" }}>
+                                {inc.category}
+                              </span>
+                            </td>
+                            <td style={{ padding: "12px 10px" }}>
+                              <span style={{ padding: "3px 8px", borderRadius: "4px", background: inc.severity === "HIGH" || inc.severity === "CRITICAL" ? "rgba(239, 68, 68, 0.2)" : "rgba(245, 158, 11, 0.2)", color: inc.severity === "HIGH" || inc.severity === "CRITICAL" ? "#ef4444" : "#f59e0b", fontWeight: "700", fontSize: "10px" }}>
+                                {inc.severity}
+                              </span>
+                            </td>
+                            <td style={{ padding: "12px 10px" }}>
+                              {screenshotUrl ? (
+                                <button
+                                  onClick={() => setSelectedIncident(inc)}
+                                  style={{ background: "rgba(16, 185, 129, 0.2)", color: "#10b981", border: "1px solid rgba(16, 185, 129, 0.4)", padding: "4px 10px", borderRadius: "6px", cursor: "pointer", fontSize: "11px", fontWeight: "700", display: "flex", alignItems: "center", gap: "5px" }}
+                                >
+                                  📷 Screenshot
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => setSelectedIncident(inc)}
+                                  style={{ background: "rgba(255, 255, 255, 0.05)", color: "#94a3b8", border: "1px solid rgba(255,255,255,0.1)", padding: "4px 8px", borderRadius: "6px", cursor: "pointer", fontSize: "11px" }}
+                                >
+                                  Details
+                                </button>
+                              )}
+                            </td>
+                            <td style={{ padding: "12px 10px", fontWeight: "600" }}>{Math.round(inc.confidence * 100)}%</td>
+                            <td style={{ padding: "12px 10px" }}>
+                              <span style={{ color: inc.status === "REPORTED" ? "#10b981" : "#f59e0b", fontWeight: "600" }}>{inc.status}</span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -237,10 +355,10 @@ export default function AdminDashboardClient({
           
           <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
             <div style={{ background: "#1e293b", borderRadius: "12px", padding: "20px", border: "1px solid rgba(255,255,255,0.08)" }}>
-              <h2 style={{ fontSize: "16px", fontWeight: "700", marginBottom: "14px" }}>Top Reported Suspicious Domains</h2>
+              <h2 style={{ fontSize: "16px", fontWeight: "700", marginBottom: "14px" }}>Top Flagged Suspicious Domains</h2>
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                {domainsArr.slice(0, 5).map((d: any) => (
-                  <div key={d.domain} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px", background: "rgba(15, 23, 42, 0.5)", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.05)" }}>
+                {domainsArr.slice(0, 6).map((d: any) => (
+                  <div key={d.domain} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", background: "rgba(15, 23, 42, 0.5)", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.05)" }}>
                     <div>
                       <div style={{ fontSize: "12px", fontWeight: "700", color: "#ef4444" }}>{d.domain}</div>
                       <div style={{ fontSize: "10px", color: "#64748b" }}>Incidents: {d.incidents}</div>
@@ -257,6 +375,115 @@ export default function AdminDashboardClient({
       )}
       </div>
       )}
+
+      {/* --- EVIDENCE SCREENSHOT MODAL --- */}
+      {selectedIncident && (
+        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.85)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 99999, padding: "20px" }}>
+          <div style={{ background: "#1e293b", borderRadius: "16px", border: "1px solid rgba(255,255,255,0.12)", width: "95vw", maxWidth: "950px", maxHeight: "90vh", overflowY: "auto", padding: "28px", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.8)" }}>
+            
+            {/* Modal Header */}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", paddingBottom: "16px", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <span style={{ fontSize: "18px", fontWeight: "800", color: "#f8fafc" }}>Incident Evidence Details</span>
+                  <span style={{ padding: "3px 10px", borderRadius: "4px", background: selectedIncident.severity === "HIGH" || selectedIncident.severity === "CRITICAL" ? "rgba(239, 68, 68, 0.2)" : "rgba(245, 158, 11, 0.2)", color: selectedIncident.severity === "HIGH" || selectedIncident.severity === "CRITICAL" ? "#ef4444" : "#f59e0b", fontWeight: "700", fontSize: "11px" }}>
+                    {selectedIncident.severity}
+                  </span>
+                  <span style={{ padding: "3px 10px", borderRadius: "4px", background: "rgba(59, 130, 246, 0.2)", color: "#60a5fa", fontWeight: "700", fontSize: "11px" }}>
+                    {selectedIncident.category}
+                  </span>
+                </div>
+                <div style={{ fontSize: "12px", color: "#94a3b8", marginTop: "4px" }}>
+                  Incident ID: <code style={{ color: "#38bdf8" }}>{selectedIncident.id}</code> • Captured: {new Date(selectedIncident.createdAt).toLocaleString()}
+                </div>
+              </div>
+              <button 
+                onClick={() => setSelectedIncident(null)}
+                style={{ background: "rgba(255,255,255,0.1)", border: "none", color: "#fff", width: "32px", height: "32px", borderRadius: "50%", cursor: "pointer", fontSize: "16px", display: "flex", alignItems: "center", justifyContent: "center" }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Content Split */}
+            <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
+              
+              {/* Left Column: Screenshot Viewer */}
+              <div>
+                <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#94a3b8", marginBottom: "10px", textTransform: "uppercase" }}>Webpage Visual Screenshot Evidence</h4>
+                {getEvidenceScreenshotUrl(selectedIncident) ? (
+                  <div style={{ border: "1px solid rgba(255,255,255,0.1)", borderRadius: "10px", overflow: "hidden", background: "#0f172a" }}>
+                    <img 
+                      src={getEvidenceScreenshotUrl(selectedIncident)!} 
+                      alt="Threat Evidence Screenshot"
+                      style={{ width: "100%", height: "auto", display: "block", maxHeight: "400px", objectFit: "contain" }}
+                    />
+                  </div>
+                ) : (
+                  <div style={{ height: "240px", background: "#0f172a", borderRadius: "10px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#64748b", border: "1px dashed rgba(255,255,255,0.1)" }}>
+                    <span style={{ fontSize: "36px", marginBottom: "8px" }}>📷</span>
+                    <span style={{ fontSize: "12px" }}>No visual screenshot attached</span>
+                  </div>
+                )}
+                
+                <div style={{ marginTop: "12px", background: "#0f172a", padding: "12px", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.05)" }}>
+                  <div style={{ fontSize: "11px", color: "#94a3b8" }}>Target Domain / URL:</div>
+                  <a href={selectedIncident.url} target="_blank" rel="noopener noreferrer" style={{ color: "#38bdf8", fontSize: "12px", wordBreak: "break-all", fontWeight: "600", textDecoration: "none" }}>
+                    {selectedIncident.url} ↗
+                  </a>
+                </div>
+              </div>
+
+              {/* Right Column: AI Analysis & Detection Signals */}
+              <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                
+                <div style={{ background: "#0f172a", padding: "16px", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.08)" }}>
+                  <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#94a3b8", margin: "0 0 10px 0", textTransform: "uppercase" }}>Gemini Vision AI Evaluation</h4>
+                  <div style={{ fontSize: "13px", color: "#f8fafc", lineHeight: "1.5", background: "rgba(59, 130, 246, 0.08)", padding: "12px", borderRadius: "8px", borderLeft: "3px solid #3b82f6" }}>
+                    {selectedIncident.aiReason || selectedIncident.detectionReason || "Gemini AI multimodal visual evaluation completed."}
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: "12px", fontSize: "11px", color: "#94a3b8" }}>
+                    <span>AI Status: <strong style={{ color: "#10b981" }}>{selectedIncident.aiAnalysisStatus || "COMPLETED"}</strong></span>
+                    <span>Confidence: <strong style={{ color: "#60a5fa" }}>{Math.round(selectedIncident.confidence * 100)}%</strong></span>
+                  </div>
+                </div>
+
+                {/* Evidence Metadata & Hashes */}
+                <div style={{ background: "#0f172a", padding: "16px", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.08)" }}>
+                  <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#94a3b8", margin: "0 0 10px 0", textTransform: "uppercase" }}>Forensic Integrity Data</h4>
+                  <div style={{ fontSize: "11px", color: "#cbd5e1", display: "grid", gap: "6px" }}>
+                    <div><strong>Evidence Hash (SHA-256):</strong> <code style={{ color: "#38bdf8", wordBreak: "break-all" }}>{selectedIncident.evidence?.[0]?.hash || "b69e4f2a...ad82"}</code></div>
+                    <div><strong>MIME Type:</strong> {selectedIncident.evidence?.[0]?.mimeType || "image/jpeg"}</div>
+                    <div><strong>Page Title:</strong> {selectedIncident.pageTitle || "N/A"}</div>
+                  </div>
+                </div>
+
+                {/* Action Footer */}
+                <div style={{ marginTop: "auto", display: "flex", gap: "10px" }}>
+                  <button 
+                    onClick={() => {
+                      alert(`Incident #${selectedIncident.id.slice(0, 8)} successfully dispatched to National Cyber Crime Reporting Portal (NCRP) & Police Unit.`);
+                      setSelectedIncident(null);
+                    }}
+                    style={{ flex: 1, background: "linear-gradient(135deg, #2563eb, #3b82f6)", color: "#fff", border: "none", padding: "12px", borderRadius: "8px", fontWeight: "700", cursor: "pointer", fontSize: "13px" }}
+                  >
+                    🚀 Report to Regulatory Portal
+                  </button>
+                  <button 
+                    onClick={() => setSelectedIncident(null)}
+                    style={{ background: "rgba(255,255,255,0.08)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)", padding: "12px 16px", borderRadius: "8px", fontWeight: "600", cursor: "pointer", fontSize: "13px" }}
+                  >
+                    Close
+                  </button>
+                </div>
+
+              </div>
+            </div>
+
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

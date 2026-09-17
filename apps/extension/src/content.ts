@@ -255,8 +255,8 @@ function captureAndSendContent(triggerScan = false) {
 
       // 8. BETTING PLATFORM DETECTION
       const BETTING_DOMAIN_REGEX = /(^|[-.\/])(4rabet[0-9]*|1xbet[0-9]*|bet365[0-9]*|stake[0-9]*|parimatch[0-9]*|dafabet[0-9]*|melbet[0-9]*|mostbet[0-9]*|fairplay[0-9]*|lotus365[0-9]*|sky247[0-9]*|1win[0-9]*|22bet[0-9]*|linebet[0-9]*|megapari[0-9]*|pinup[0-9]*|cricbet[0-9]*|playinexch[0-9]*|casinoclub[0-9]*|win55[0-9]*|bcgame[0-9]*|bc-game[0-9]*|888casino[0-9]*|paddypower[0-9]*|ladbrokes[0-9]*|bwin[0-9]*|unibet[0-9]*|williamhill[0-9]*|betonline[0-9]*|bovada[0-9]*|draftkings[0-9]*|fanduel[0-9]*|betmgm[0-9]*|satta[0-9]*|matka[0-9]*|aviator[0-9]*|winzo[0-9]*|daman[0-9]*|91club[0-9]*|rajabets[0-9]*|betway[0-9]*|betnet[0-9]*|bet9ja[0-9]*)([-.\/]|$)|(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|sportsbook|bookmaker|poker|slots|jackpot|roulette|rummy)([-.\/]|$)/i;
-      const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
-      const BETTING_TEXT_REGEX = /\b(4rabet|1xbet|bet365|mostbet|parimatch|bet and win|sports betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|online betting|casino bonus|welcome bonus|free spins|crash pack|live dealers)\b/i;
+      const BETTING_PATH_REGEX = /(^\/|\/)(betting|betting-sites|betting-apps|gambling|bookmakers|sportsbook|casino|casinos|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction|odds)(\/|-|$)/i;
+      const BETTING_TEXT_REGEX = /\b(4rabet|1xbet|bet365|mostbet|parimatch|betting app|betting apps|betting site|betting sites|best betting|top betting|sports betting|online betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|bookmakers|bookie|bookies|casino bonus|welcome bonus|free spins|crash pack|live dealers|claim offer|claim bonus)\b/i;
 
       let hasMaliciousLinks = false;
       document.querySelectorAll("a[href], [data-href], [data-url]").forEach(el => {
@@ -278,8 +278,8 @@ function captureAndSendContent(triggerScan = false) {
         hostname.endsWith(".casino") || 
         hostname.endsWith(".gambling") ||
         BETTING_PATH_REGEX.test(window.location.pathname) ||
-        (BETTING_TEXT_REGEX.test(pageText) && BETTING_TEXT_REGEX.test(pageTitle)) ||
-        (hasMaliciousLinks && (BETTING_TEXT_REGEX.test(pageText) || BETTING_TEXT_REGEX.test(pageTitle)));
+        BETTING_TEXT_REGEX.test(pageTitle) ||
+        (BETTING_TEXT_REGEX.test(pageText) && (BETTING_TEXT_REGEX.test(pageTitle) || BETTING_PATH_REGEX.test(window.location.pathname) || hasMaliciousLinks));
 
       // 9. PIRACY / MEDIA / SOFTWARE PIRACY DETECTION
       const PIRACY_DOMAINS = ["thepiratebay", "1337x", "yts.", "rarbg", "nyaa.si", "fmoviesz", "yify", "tamilrockers", "filmyzilla", "ibomma", "movie4k", "watchseries", "putlocker", "kickass"];
@@ -1130,8 +1130,8 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   ));
 
   const BETTING_DOMAIN_REGEX = /(^|[-.\/])(4rabet[0-9]*|1xbet[0-9]*|bet365[0-9]*|stake[0-9]*|parimatch[0-9]*|dafabet[0-9]*|melbet[0-9]*|mostbet[0-9]*|fairplay[0-9]*|lotus365[0-9]*|sky247[0-9]*|1win[0-9]*|22bet[0-9]*|linebet[0-9]*|megapari[0-9]*|pinup[0-9]*|cricbet[0-9]*|playinexch[0-9]*|casinoclub[0-9]*|win55[0-9]*|bcgame[0-9]*|bc-game[0-9]*|888casino[0-9]*|paddypower[0-9]*|ladbrokes[0-9]*|bwin[0-9]*|unibet[0-9]*|williamhill[0-9]*|betonline[0-9]*|bovada[0-9]*|draftkings[0-9]*|fanduel[0-9]*|betmgm[0-9]*|satta[0-9]*|matka[0-9]*|aviator[0-9]*|winzo[0-9]*|daman[0-9]*|91club[0-9]*|rajabets[0-9]*|betway[0-9]*|betnet[0-9]*|bet9ja[0-9]*)([-.\/]|$)|(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|sportsbook|bookmaker|poker|slots|jackpot|roulette|rummy)([-.\/]|$)/i;
-  const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
-  const BETTING_TEXT_REGEX = /\b(4rabet|1xbet|bet365|mostbet|parimatch|bet and win|sports betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|online betting|casino bonus|welcome bonus|free spins|crash pack|live dealers)\b/i;
+  const BETTING_PATH_REGEX = /(^\/|\/)(betting|betting-sites|betting-apps|gambling|bookmakers|sportsbook|casino|casinos|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction|odds)(\/|-|$)/i;
+  const BETTING_TEXT_REGEX = /\b(4rabet|1xbet|bet365|mostbet|parimatch|betting app|betting apps|betting site|betting sites|best betting|top betting|sports betting|online betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|bookmakers|bookie|bookies|casino bonus|welcome bonus|free spins|crash pack|live dealers|claim offer|claim bonus)\b/i;
 
   const renderedText = !isTrustedHost ? (document.body?.innerText || "").toLowerCase() : "";
   const renderedTitle = !isTrustedHost ? (document.title || "").toLowerCase() : "";
@@ -1142,7 +1142,8 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     currentHost.endsWith(".casino") ||
     currentHost.endsWith(".gambling") ||
     BETTING_PATH_REGEX.test(currentPath) ||
-    (BETTING_TEXT_REGEX.test(renderedText) && BETTING_TEXT_REGEX.test(renderedTitle)) ||
+    BETTING_TEXT_REGEX.test(renderedTitle) ||
+    (BETTING_TEXT_REGEX.test(renderedText) && (BETTING_TEXT_REGEX.test(renderedTitle) || BETTING_PATH_REGEX.test(currentPath))) ||
     currentUrl.includes("/demo/betting")
   );
 

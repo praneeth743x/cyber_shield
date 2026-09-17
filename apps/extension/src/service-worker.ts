@@ -695,7 +695,7 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
   const isSearchEngine = domain.includes("google.") || domain.includes("bing.com") || domain.includes("duckduckgo.com") || domain.includes("yahoo.com") || domain.includes("softonic.com") || domain.includes("cnet.com") || domain.includes("filehippo.com") || domain.includes("sourceforge.net") || domain.includes("uptodown.com") || domain.includes("github.com");
 
   const BETTING_DOMAIN_REGEX = /(^|[-.\/])(4rabet[0-9]*|1xbet[0-9]*|bet365[0-9]*|stake[0-9]*|parimatch[0-9]*|dafabet[0-9]*|melbet[0-9]*|mostbet[0-9]*|fairplay[0-9]*|lotus365[0-9]*|sky247[0-9]*|1win[0-9]*|22bet[0-9]*|linebet[0-9]*|megapari[0-9]*|pinup[0-9]*|cricbet[0-9]*|playinexch[0-9]*|casinoclub[0-9]*|win55[0-9]*|bcgame[0-9]*|bc-game[0-9]*|888casino[0-9]*|paddypower[0-9]*|ladbrokes[0-9]*|bwin[0-9]*|unibet[0-9]*|williamhill[0-9]*|betonline[0-9]*|bovada[0-9]*|draftkings[0-9]*|fanduel[0-9]*|betmgm[0-9]*|satta[0-9]*|matka[0-9]*|aviator[0-9]*|winzo[0-9]*|daman[0-9]*|91club[0-9]*|rajabets[0-9]*|betway[0-9]*|betnet[0-9]*|bet9ja[0-9]*)([-.\/]|$)|(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|sportsbook|bookmaker|poker|slots|jackpot|roulette|rummy)([-.\/]|$)/i;
-  const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
+  const BETTING_PATH_REGEX = /(^\/|\/)(betting|betting-sites|betting-apps|gambling|bookmakers|sportsbook|casino|casinos|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction|odds)(\/|-|$)/i;
 
   const isBettingSite = !isSearchEngine && (
     BETTING_DOMAIN_REGEX.test(domain) ||

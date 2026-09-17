@@ -21,8 +21,8 @@ export const SEMANTIC_TOPICS: Record<string, { terms: string[], category: Catego
   torrent_piracy: { terms: ["magnet:?xt=", "torrent file download", "piratebay mirror", "1337x torrent", "yts torrent", "rarbg torrent", "nyaa torrent"], category: "PIRACY", subcategory: "torrent_piracy", weight: 5 },
 
   // GAMBLING / BETTING
-  gambling_core: { terms: ["casino", "bookmaker", "sportsbook", "satta matka", "live roulette", "sports betting", "satta king", "kalyan matka", "dragon vs tiger", "color prediction game", "aviator crash game"], category: "BETTING_GAMBLING", subcategory: "illegal_betting", weight: 4 },
-  gambling_secondary: { terms: ["jackpot", "slot machine", "blackjack table", "live dealer", "win real cash", "instant withdrawal betting"], category: "BETTING_GAMBLING", subcategory: "illegal_betting", weight: 2 },
+  gambling_core: { terms: ["casino", "bookmaker", "bookmakers", "sportsbook", "satta matka", "live roulette", "sports betting", "betting app", "betting apps", "betting site", "betting sites", "top betting", "best betting", "satta king", "kalyan matka", "dragon vs tiger", "color prediction game", "aviator crash game"], category: "BETTING_GAMBLING", subcategory: "illegal_betting", weight: 4 },
+  gambling_secondary: { terms: ["jackpot", "slot machine", "blackjack table", "live dealer", "win real cash", "instant withdrawal betting", "claim offer", "welcome bonus"], category: "BETTING_GAMBLING", subcategory: "illegal_betting", weight: 2 },
 
   // PHISHING & FRAUD
   banking_phishing: { terms: ["verify your bank account", "update netbanking password", "sbi account suspended", "hdfc kyc update", "icici security alert"], category: "PHISHING", subcategory: "banking_phishing", weight: 5 },
@@ -165,7 +165,7 @@ export function generateSignals(session: any): DetectionResult {
 
   // Domain pattern match for betting platforms
   const BETTING_DOMAIN_REGEX = /(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|satta|matka|sportsbook|bookmaker|poker|slots|jackpot|roulette|aviator|rummy|winzo|daman|91club|1xbet|bet365|stake|parimatch|dafabet|melbet|mostbet|fairplay|lotus365|sky247|1win|22bet|linebet|megapari|pinup|cricbet|playinexch|casinoclub|win55|bcgame|bc-game|888casino|paddypower|ladbrokes|bwin|unibet|williamhill|betonline|bovada|draftkings|fanduel|betmgm)([-.\/]|$)/i;
-  const BETTING_PATH_REGEX = /(^\/|\/)(casino|sportsbook|sports-betting|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction)(\/|$)/i;
+  const BETTING_PATH_REGEX = /(^\/|\/)(betting|betting-sites|betting-apps|gambling|bookmakers|sportsbook|casino|casinos|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction|odds)(\/|-|$)/i;
 
   const isBettingPlatformDomain = !isKnownSafeDomain && (
     BETTING_DOMAIN_REGEX.test(hostname) ||

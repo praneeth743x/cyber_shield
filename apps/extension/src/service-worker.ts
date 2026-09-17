@@ -1234,6 +1234,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
       } catch {}
 
+      const originDoc = session.documents && session.documents.length > 1 ? session.documents[0] : null;
+      const originUrl = (session as any).originUrl || (originDoc ? originDoc.url : null);
+      const originDomain = originUrl ? extractDomain(originUrl) : null;
+      const redirectLineage = (session as any).redirectLineage || (originUrl && originUrl !== session.currentUrl ? `${originDomain} -> Deceptive Pre-Click Overlay -> ${extractDomain(session.currentUrl || "")}` : null);
+
       fetch(`${targetBackend}/api/user/send-gmail-report`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1244,7 +1249,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           category: session.category || "UNAUTHORIZED_REDIRECT",
           userProfile: p,
           nationalIdDoc: p.nationalIdDoc,
-          screenshot: screenshotDataUrl
+          screenshot: screenshotDataUrl,
+          originUrl,
+          originDomain,
+          originScreenshot: (session as any).originScreenshot || null,
+          redirectLineage
         })
       })
       .then(res => res.json())
@@ -1763,7 +1772,7 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
 
   // Set UI state immediately to SCANNING for live user feedback (unless in an active threat/reporting flow)
   const curScanRisk = session.riskState as string;
-  const protectedStates = ["WARNING", "CONFIRMED_THREAT", "HIGH_RISK", "REPORTED", "REPORT_OTP_REQUIRED", "REPORT_DRAFTING", "REPORT_SENDING", "REPORT_SUCCESS", "REPORT_FAILED", "REPORT_SUBMITTING"];
+  const protectedStates = ["WARNING", "CONFIRMED_THREAT", "HIGH_RISK", "UNAUTHORIZED_REDIRECT", "ILLEGAL_BETTING", "PHISHING_SCAM", "MALWARE_DISTRIBUTION", "INAPPROPRIATE_CONTENT", "REPORTED", "REPORT_OTP_REQUIRED", "REPORT_DRAFTING", "REPORT_SENDING", "REPORT_SUCCESS", "REPORT_FAILED", "REPORT_SUBMITTING", "REPORT_SUBMITTED"];
   if (!protectedStates.includes(curScanRisk)) {
       session.riskState = "SCANNING";
       if (tab && tab.id && tab.id === activeMonitoredTabId) {

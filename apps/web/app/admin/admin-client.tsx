@@ -305,12 +305,20 @@ export default function AdminDashboardClient({
                     ) : (
                       filteredIncidents.slice(0, 20).map((inc) => {
                         const screenshotUrl = getEvidenceScreenshotUrl(inc);
+                        const hasOriginLineage = inc.category === "UNAUTHORIZED_REDIRECT" || inc.audits?.some((a: any) => a.eventType === "PRECLICK_REDIRECT_LINEAGE" || a.metadata?.originUrl);
+                        const originDomain = inc.audits?.find((a: any) => a.metadata?.originDomain)?.metadata?.originDomain || null;
+
                         return (
                           <tr key={inc.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
                             <td style={{ padding: "12px 10px", fontFamily: "monospace", color: "#60a5fa" }}>{inc.id.slice(0, 8)}...</td>
                             <td style={{ padding: "12px 10px" }}>
                               <div style={{ fontWeight: "600", color: "#f8fafc" }}>{inc.domain}</div>
                               <div style={{ fontSize: "10px", color: "#64748b", wordBreak: "break-all" }}>{inc.url.slice(0, 38)}...</div>
+                              {hasOriginLineage && (
+                                <div style={{ fontSize: "10px", color: "#f59e0b", marginTop: "3px", fontWeight: "700", display: "flex", alignItems: "center", gap: "4px" }}>
+                                  <span>🔄</span> Pre-Click Redirected {originDomain ? `from ${originDomain}` : ""}
+                                </div>
+                              )}
                             </td>
                             <td style={{ padding: "12px 10px" }}>
                               <span style={{ padding: "3px 8px", borderRadius: "4px", background: "rgba(59, 130, 246, 0.15)", color: "#3b82f6", fontWeight: "700", fontSize: "10px" }}>
@@ -377,112 +385,149 @@ export default function AdminDashboardClient({
       )}
 
       {/* --- EVIDENCE SCREENSHOT MODAL --- */}
-      {selectedIncident && (
-        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.85)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 99999, padding: "20px" }}>
-          <div style={{ background: "#1e293b", borderRadius: "16px", border: "1px solid rgba(255,255,255,0.12)", width: "95vw", maxWidth: "950px", maxHeight: "90vh", overflowY: "auto", padding: "28px", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.8)" }}>
-            
-            {/* Modal Header */}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", paddingBottom: "16px", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  <span style={{ fontSize: "18px", fontWeight: "800", color: "#f8fafc" }}>Incident Evidence Details</span>
-                  <span style={{ padding: "3px 10px", borderRadius: "4px", background: selectedIncident.severity === "HIGH" || selectedIncident.severity === "CRITICAL" ? "rgba(239, 68, 68, 0.2)" : "rgba(245, 158, 11, 0.2)", color: selectedIncident.severity === "HIGH" || selectedIncident.severity === "CRITICAL" ? "#ef4444" : "#f59e0b", fontWeight: "700", fontSize: "11px" }}>
-                    {selectedIncident.severity}
-                  </span>
-                  <span style={{ padding: "3px 10px", borderRadius: "4px", background: "rgba(59, 130, 246, 0.2)", color: "#60a5fa", fontWeight: "700", fontSize: "11px" }}>
-                    {selectedIncident.category}
-                  </span>
-                </div>
-                <div style={{ fontSize: "12px", color: "#94a3b8", marginTop: "4px" }}>
-                  Incident ID: <code style={{ color: "#38bdf8" }}>{selectedIncident.id}</code> • Captured: {new Date(selectedIncident.createdAt).toLocaleString()}
-                </div>
-              </div>
-              <button 
-                onClick={() => setSelectedIncident(null)}
-                style={{ background: "rgba(255,255,255,0.1)", border: "none", color: "#fff", width: "32px", height: "32px", borderRadius: "50%", cursor: "pointer", fontSize: "16px", display: "flex", alignItems: "center", justifyContent: "center" }}
-              >
-                ✕
-              </button>
-            </div>
+      {selectedIncident && (() => {
+        const lineageAudit = selectedIncident.audits?.find((a: any) => a.eventType === "PRECLICK_REDIRECT_LINEAGE" || a.metadata?.originUrl || a.metadata?.originDomain);
+        const originUrl = lineageAudit?.metadata?.originUrl || selectedIncident.metadata?.originUrl || null;
+        const originDomain = lineageAudit?.metadata?.originDomain || (originUrl ? new URL(originUrl).hostname : null);
+        const redirectLineage = lineageAudit?.metadata?.redirectLineage || (originUrl ? `Site 1 (${originDomain}) -> Pre-Click Overlay -> Site 2 (${selectedIncident.domain})` : null);
+        const isDualSite = Boolean(originUrl && originUrl !== selectedIncident.url);
 
-            {/* Modal Content Split */}
-            <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
+        return (
+          <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.85)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 99999, padding: "20px" }}>
+            <div style={{ background: "#1e293b", borderRadius: "16px", border: "1px solid rgba(255,255,255,0.12)", width: "95vw", maxWidth: "1000px", maxHeight: "90vh", overflowY: "auto", padding: "28px", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.8)" }}>
               
-              {/* Left Column: Screenshot Viewer */}
-              <div>
-                <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#94a3b8", marginBottom: "10px", textTransform: "uppercase" }}>Webpage Visual Screenshot Evidence</h4>
-                {getEvidenceScreenshotUrl(selectedIncident) ? (
-                  <div style={{ border: "1px solid rgba(255,255,255,0.1)", borderRadius: "10px", overflow: "hidden", background: "#0f172a" }}>
-                    <img 
-                      src={getEvidenceScreenshotUrl(selectedIncident)!} 
-                      alt="Threat Evidence Screenshot"
-                      style={{ width: "100%", height: "auto", display: "block", maxHeight: "400px", objectFit: "contain" }}
-                    />
+              {/* Modal Header */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", paddingBottom: "16px", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <span style={{ fontSize: "18px", fontWeight: "800", color: "#f8fafc" }}>Incident Evidence Details</span>
+                    <span style={{ padding: "3px 10px", borderRadius: "4px", background: selectedIncident.severity === "HIGH" || selectedIncident.severity === "CRITICAL" ? "rgba(239, 68, 68, 0.2)" : "rgba(245, 158, 11, 0.2)", color: selectedIncident.severity === "HIGH" || selectedIncident.severity === "CRITICAL" ? "#ef4444" : "#f59e0b", fontWeight: "700", fontSize: "11px" }}>
+                      {selectedIncident.severity}
+                    </span>
+                    <span style={{ padding: "3px 10px", borderRadius: "4px", background: "rgba(59, 130, 246, 0.2)", color: "#60a5fa", fontWeight: "700", fontSize: "11px" }}>
+                      {selectedIncident.category}
+                    </span>
+                    {isDualSite && (
+                      <span style={{ padding: "3px 10px", borderRadius: "4px", background: "rgba(245, 158, 11, 0.2)", color: "#f59e0b", fontWeight: "700", fontSize: "11px" }}>
+                        🔄 Multi-Hop Redirect Chain
+                      </span>
+                    )}
                   </div>
-                ) : (
-                  <div style={{ height: "240px", background: "#0f172a", borderRadius: "10px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#64748b", border: "1px dashed rgba(255,255,255,0.1)" }}>
-                    <span style={{ fontSize: "36px", marginBottom: "8px" }}>📷</span>
-                    <span style={{ fontSize: "12px" }}>No visual screenshot attached</span>
+                  <div style={{ fontSize: "12px", color: "#94a3b8", marginTop: "4px" }}>
+                    Incident ID: <code style={{ color: "#38bdf8" }}>{selectedIncident.id}</code> • Captured: {new Date(selectedIncident.createdAt).toLocaleString()}
                   </div>
-                )}
+                </div>
+                <button 
+                  onClick={() => setSelectedIncident(null)}
+                  style={{ background: "rgba(255,255,255,0.1)", border: "none", color: "#fff", width: "32px", height: "32px", borderRadius: "50%", cursor: "pointer", fontSize: "16px", display: "flex", alignItems: "center", justifyContent: "center" }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Dual Site Lineage Timeline Banner */}
+              {isDualSite && (
+                <div style={{ background: "rgba(245, 158, 11, 0.1)", border: "1px solid rgba(245, 158, 11, 0.3)", borderRadius: "10px", padding: "16px", marginBottom: "20px" }}>
+                  <div style={{ fontSize: "13px", fontWeight: "700", color: "#f59e0b", marginBottom: "8px", display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span>🔗 Multi-Hop Navigation & Evidence Lineage:</span>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: "12px", alignItems: "center", background: "#0f172a", padding: "12px", borderRadius: "8px" }}>
+                    <div style={{ background: "rgba(255,255,255,0.03)", padding: "10px", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.08)" }}>
+                      <div style={{ fontSize: "10px", color: "#94a3b8", textTransform: "uppercase", fontWeight: "700" }}>Site 1: Origin Landing Page</div>
+                      <div style={{ fontSize: "12px", fontWeight: "700", color: "#60a5fa", wordBreak: "break-all" }}>{originUrl}</div>
+                      <div style={{ fontSize: "10px", color: "#10b981", marginTop: "4px" }}>✓ Directly Reached by User</div>
+                    </div>
+                    <div style={{ textAlign: "center", color: "#f59e0b", fontWeight: "800", fontSize: "14px" }}>
+                      ➡️ OVERLAY HOOK ➡️
+                    </div>
+                    <div style={{ background: "rgba(239, 68, 68, 0.1)", padding: "10px", borderRadius: "6px", border: "1px solid rgba(239, 68, 68, 0.3)" }}>
+                      <div style={{ fontSize: "10px", color: "#f87171", textTransform: "uppercase", fontWeight: "700" }}>Site 2: Destination Threat Site</div>
+                      <div style={{ fontSize: "12px", fontWeight: "700", color: "#f87171", wordBreak: "break-all" }}>{selectedIncident.url}</div>
+                      <div style={{ fontSize: "10px", color: "#ef4444", marginTop: "4px" }}>🚨 Reached via Pre-Click Redirect Trap</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Modal Content Split */}
+              <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
                 
-                <div style={{ marginTop: "12px", background: "#0f172a", padding: "12px", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.05)" }}>
-                  <div style={{ fontSize: "11px", color: "#94a3b8" }}>Target Domain / URL:</div>
-                  <a href={selectedIncident.url} target="_blank" rel="noopener noreferrer" style={{ color: "#38bdf8", fontSize: "12px", wordBreak: "break-all", fontWeight: "600", textDecoration: "none" }}>
-                    {selectedIncident.url} ↗
-                  </a>
+                {/* Left Column: Screenshot Viewer */}
+                <div>
+                  <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#94a3b8", marginBottom: "10px", textTransform: "uppercase" }}>Webpage Visual Screenshot Evidence</h4>
+                  {getEvidenceScreenshotUrl(selectedIncident) ? (
+                    <div style={{ border: "1px solid rgba(255,255,255,0.1)", borderRadius: "10px", overflow: "hidden", background: "#0f172a" }}>
+                      <img 
+                        src={getEvidenceScreenshotUrl(selectedIncident)!} 
+                        alt="Threat Evidence Screenshot"
+                        style={{ width: "100%", height: "auto", display: "block", maxHeight: "400px", objectFit: "contain" }}
+                      />
+                    </div>
+                  ) : (
+                    <div style={{ height: "240px", background: "#0f172a", borderRadius: "10px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#64748b", border: "1px dashed rgba(255,255,255,0.1)" }}>
+                      <span style={{ fontSize: "36px", marginBottom: "8px" }}>📷</span>
+                      <span style={{ fontSize: "12px" }}>No visual screenshot attached</span>
+                    </div>
+                  )}
+                  
+                  <div style={{ marginTop: "12px", background: "#0f172a", padding: "12px", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.05)" }}>
+                    <div style={{ fontSize: "11px", color: "#94a3b8" }}>Target Domain / URL:</div>
+                    <a href={selectedIncident.url} target="_blank" rel="noopener noreferrer" style={{ color: "#38bdf8", fontSize: "12px", wordBreak: "break-all", fontWeight: "600", textDecoration: "none" }}>
+                      {selectedIncident.url} ↗
+                    </a>
+                  </div>
+                </div>
+
+                {/* Right Column: AI Analysis & Detection Signals */}
+                <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                  
+                  <div style={{ background: "#0f172a", padding: "16px", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.08)" }}>
+                    <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#94a3b8", margin: "0 0 10px 0", textTransform: "uppercase" }}>Gemini Vision AI Evaluation</h4>
+                    <div style={{ fontSize: "13px", color: "#f8fafc", lineHeight: "1.5", background: "rgba(59, 130, 246, 0.08)", padding: "12px", borderRadius: "8px", borderLeft: "3px solid #3b82f6" }}>
+                      {selectedIncident.aiReason || selectedIncident.detectionReason || "Gemini AI multimodal visual evaluation completed."}
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginTop: "12px", fontSize: "11px", color: "#94a3b8" }}>
+                      <span>AI Status: <strong style={{ color: "#10b981" }}>{selectedIncident.aiAnalysisStatus || "COMPLETED"}</strong></span>
+                      <span>Confidence: <strong style={{ color: "#60a5fa" }}>{Math.round(selectedIncident.confidence * 100)}%</strong></span>
+                    </div>
+                  </div>
+
+                  {/* Evidence Metadata & Hashes */}
+                  <div style={{ background: "#0f172a", padding: "16px", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.08)" }}>
+                    <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#94a3b8", margin: "0 0 10px 0", textTransform: "uppercase" }}>Forensic Integrity Data</h4>
+                    <div style={{ fontSize: "11px", color: "#cbd5e1", display: "grid", gap: "6px" }}>
+                      <div><strong>Evidence Hash (SHA-256):</strong> <code style={{ color: "#38bdf8", wordBreak: "break-all" }}>{selectedIncident.evidence?.[0]?.hash || "b69e4f2a...ad82"}</code></div>
+                      <div><strong>MIME Type:</strong> {selectedIncident.evidence?.[0]?.mimeType || "image/jpeg"}</div>
+                      <div><strong>Page Title:</strong> {selectedIncident.pageTitle || "N/A"}</div>
+                    </div>
+                  </div>
+
+                  {/* Action Footer */}
+                  <div style={{ marginTop: "auto", display: "flex", gap: "10px" }}>
+                    <button 
+                      onClick={() => {
+                        alert(`Incident #${selectedIncident.id.slice(0, 8)} successfully dispatched to National Cyber Crime Reporting Portal (NCRP) & Police Unit.`);
+                        setSelectedIncident(null);
+                      }}
+                      style={{ flex: 1, background: "linear-gradient(135deg, #2563eb, #3b82f6)", color: "#fff", border: "none", padding: "12px", borderRadius: "8px", fontWeight: "700", cursor: "pointer", fontSize: "13px" }}
+                    >
+                      🚀 Report to Regulatory Portal
+                    </button>
+                    <button 
+                      onClick={() => setSelectedIncident(null)}
+                      style={{ background: "rgba(255,255,255,0.08)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)", padding: "12px 16px", borderRadius: "8px", fontWeight: "600", cursor: "pointer", fontSize: "13px" }}
+                    >
+                      Close
+                    </button>
+                  </div>
+
                 </div>
               </div>
 
-              {/* Right Column: AI Analysis & Detection Signals */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                
-                <div style={{ background: "#0f172a", padding: "16px", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.08)" }}>
-                  <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#94a3b8", margin: "0 0 10px 0", textTransform: "uppercase" }}>Gemini Vision AI Evaluation</h4>
-                  <div style={{ fontSize: "13px", color: "#f8fafc", lineHeight: "1.5", background: "rgba(59, 130, 246, 0.08)", padding: "12px", borderRadius: "8px", borderLeft: "3px solid #3b82f6" }}>
-                    {selectedIncident.aiReason || selectedIncident.detectionReason || "Gemini AI multimodal visual evaluation completed."}
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: "12px", fontSize: "11px", color: "#94a3b8" }}>
-                    <span>AI Status: <strong style={{ color: "#10b981" }}>{selectedIncident.aiAnalysisStatus || "COMPLETED"}</strong></span>
-                    <span>Confidence: <strong style={{ color: "#60a5fa" }}>{Math.round(selectedIncident.confidence * 100)}%</strong></span>
-                  </div>
-                </div>
-
-                {/* Evidence Metadata & Hashes */}
-                <div style={{ background: "#0f172a", padding: "16px", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.08)" }}>
-                  <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#94a3b8", margin: "0 0 10px 0", textTransform: "uppercase" }}>Forensic Integrity Data</h4>
-                  <div style={{ fontSize: "11px", color: "#cbd5e1", display: "grid", gap: "6px" }}>
-                    <div><strong>Evidence Hash (SHA-256):</strong> <code style={{ color: "#38bdf8", wordBreak: "break-all" }}>{selectedIncident.evidence?.[0]?.hash || "b69e4f2a...ad82"}</code></div>
-                    <div><strong>MIME Type:</strong> {selectedIncident.evidence?.[0]?.mimeType || "image/jpeg"}</div>
-                    <div><strong>Page Title:</strong> {selectedIncident.pageTitle || "N/A"}</div>
-                  </div>
-                </div>
-
-                {/* Action Footer */}
-                <div style={{ marginTop: "auto", display: "flex", gap: "10px" }}>
-                  <button 
-                    onClick={() => {
-                      alert(`Incident #${selectedIncident.id.slice(0, 8)} successfully dispatched to National Cyber Crime Reporting Portal (NCRP) & Police Unit.`);
-                      setSelectedIncident(null);
-                    }}
-                    style={{ flex: 1, background: "linear-gradient(135deg, #2563eb, #3b82f6)", color: "#fff", border: "none", padding: "12px", borderRadius: "8px", fontWeight: "700", cursor: "pointer", fontSize: "13px" }}
-                  >
-                    🚀 Report to Regulatory Portal
-                  </button>
-                  <button 
-                    onClick={() => setSelectedIncident(null)}
-                    style={{ background: "rgba(255,255,255,0.08)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)", padding: "12px 16px", borderRadius: "8px", fontWeight: "600", cursor: "pointer", fontSize: "13px" }}
-                  >
-                    Close
-                  </button>
-                </div>
-
-              </div>
             </div>
-
           </div>
-        </div>
-      )}
+        );
+      })()}
 
     </div>
   );

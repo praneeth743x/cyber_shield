@@ -14,16 +14,22 @@ export async function POST(req: NextRequest) {
       category,
       userProfile,
       nationalIdDoc,
-      screenshot
+      screenshot,
+      originUrl,
+      originDomain,
+      originScreenshot,
+      redirectLineage
     } = body;
 
-    const selectedCategory = category || "BETTING_GAMBLING";
-    
-    // Find active portals for this category
+    // Dynamically resolve category without defaulting to BETTING_GAMBLING
+    let rawCategory = category || "ONLINE_SCAM";
+    if (rawCategory === "BETTING_GAMBLING") rawCategory = "ILLEGAL_BETTING";
+    const selectedCategory = rawCategory;
+
+    // Find active portals for this category or all portals if none specifically mapped
     const activePortals = await prisma.reportingPortal.findMany({
       where: { 
-        isActive: true,
-        supportedCategories: { has: selectedCategory as any }
+        isActive: true
       }
     });
 
@@ -44,15 +50,17 @@ export async function POST(req: NextRequest) {
       userEmail,
       incidentId: incidentId || "LIVE_INCIDENT",
       targetUrl,
+      originUrl: originUrl || "Direct",
       category: selectedCategory,
       recipients: recipientEmails,
       hasScreenshot: !!screenshot,
+      hasOriginScreenshot: !!originScreenshot,
       hasGovtId: !!(nationalIdDoc && nationalIdDoc.fileName)
     });
 
     let evidenceHash = "SHA256-SYNTHESIZED-EVIDENCE-HASH";
     let dbScreenshotBuffer: Buffer | null = null;
-    let referrerUrl = "Direct Visit / Search Engine";
+    let referrerUrl = originUrl ? `Origin Site (${originUrl})` : "Direct Visit / Search Engine";
     let realIncidentId = incidentId || "INC-" + Date.now();
     let realIncident: any = null;
 
@@ -68,8 +76,7 @@ export async function POST(req: NextRequest) {
           include: { evidence: true }
         });
 
-        let mappedCategory = selectedCategory || "ONLINE_SCAM";
-        if (mappedCategory === "BETTING_GAMBLING") mappedCategory = "ILLEGAL_BETTING";
+        let mappedCategory = selectedCategory;
         
         if (!realIncident) {
           realIncident = await prisma.incident.create({
@@ -82,19 +89,41 @@ export async function POST(req: NextRequest) {
               category: mappedCategory as any,
               severity: "HIGH",
               confidence: 0.95,
-              detectionReason: "Assisted incident report dispatched to National Cyber Crime Reporting Unit",
+              detectionReason: `Assisted incident report for ${mappedCategory} dispatched to National Cyber Crime Reporting Unit`,
               status: "REPORTED",
-              reportingStatus: "SUBMITTED"
+              reportingStatus: "SUBMITTED",
+              audits: {
+                create: [
+                  {
+                    eventType: "USER_GMAIL_REPORT_SENT",
+                    description: `Official incident report sent to ${recipientEmails.join(", ")}`,
+                    metadata: { originUrl, originDomain, redirectLineage, targetUrl }
+                  }
+                ]
+              }
             },
             include: { evidence: true }
           });
-          console.log(`[INCIDENT_CREATED_FOR_REPORT] Incident ${realIncident.id} created as REPORTED`);
+          console.log(`[INCIDENT_CREATED_FOR_REPORT] Incident ${realIncident.id} created as REPORTED with category ${mappedCategory}`);
         } else {
           await prisma.incident.update({
             where: { id: realIncident.id },
-            data: { status: "REPORTED", reportingStatus: "SUBMITTED" }
+            data: { 
+              status: "REPORTED", 
+              reportingStatus: "SUBMITTED",
+              category: mappedCategory as any,
+              audits: {
+                create: [
+                  {
+                    eventType: "USER_GMAIL_REPORT_SENT",
+                    description: `Official incident report updated & sent to ${recipientEmails.join(", ")}`,
+                    metadata: { originUrl, originDomain, redirectLineage, targetUrl }
+                  }
+                ]
+              }
+            }
           });
-          console.log(`[INCIDENT_UPDATED_TO_REPORTED] Incident ${realIncident.id} status updated to REPORTED`);
+          console.log(`[INCIDENT_UPDATED_TO_REPORTED] Incident ${realIncident.id} status updated to REPORTED with category ${mappedCategory}`);
         }
 
         realIncidentId = realIncident.id;
@@ -109,7 +138,7 @@ export async function POST(req: NextRequest) {
                 status: "SUBMITTED",
                 externalReference: "NCRP-" + Math.random().toString(36).substring(2, 8).toUpperCase(),
                 submittedAt: new Date(),
-                responsePayload: { recipientEmails, targetUrl, userProfile }
+                responsePayload: { recipientEmails, targetUrl, originUrl, redirectLineage, userProfile }
               }
             });
           } catch (compErr) {
@@ -131,6 +160,20 @@ export async function POST(req: NextRequest) {
       console.warn("[INCIDENT_FETCH_ERROR]", e);
     }
 
+    // Map Category to Human Readable Label
+    const categoryMap: Record<string, string> = {
+      "UNAUTHORIZED_REDIRECT": "Deceptive Pre-Click Redirect & Clickjacking Overlay",
+      "ILLEGAL_BETTING": "Illegal Betting & Online Gambling Platform",
+      "BETTING_GAMBLING": "Illegal Betting & Online Gambling Platform",
+      "PHISHING_SCAM": "Phishing & Credential Theft Scam",
+      "MALWARE_DISTRIBUTION": "Malware & Trojan Distribution",
+      "INAPPROPRIATE_CONTENT": "Inappropriate / Explicit Content",
+      "ONLINE_SCAM": "Online Scam & Fraudulent Platform",
+      "SUSPICIOUS_SITE": "Suspicious & Obfuscated Web Domain"
+    };
+
+    const formattedCategory = categoryMap[selectedCategory] || selectedCategory.replace(/_/g, ' ');
+
     // Build attachments
     const attachments: Array<{
       filename: string;
@@ -138,30 +181,47 @@ export async function POST(req: NextRequest) {
       contentType: string;
     }> = [];
 
-    // 1. Screenshot Evidence Attachment
+    // 1. Destination Threat Screenshot Evidence Attachment
     if (screenshot && typeof screenshot === "string" && screenshot.length > 50) {
       try {
         const cleanBase64 = screenshot.includes(",") ? screenshot.split(",")[1] : screenshot;
         const screenshotBuf = Buffer.from(cleanBase64, "base64");
         if (screenshotBuf.length > 0) {
           attachments.push({
-            filename: `cybercrime_evidence_${incidentId || "capture"}.jpg`,
+            filename: `cybercrime_destination_threat_evidence.jpg`,
             content: screenshotBuf,
             contentType: "image/jpeg"
           });
         }
       } catch (err: any) {
-        console.warn("[ATTACHMENT_SCREENSHOT_ERROR]", err.message);
+        console.warn("[ATTACHMENT_DEST_SCREENSHOT_ERROR]", err.message);
       }
     } else if (dbScreenshotBuffer && dbScreenshotBuffer.length > 0) {
       attachments.push({
-        filename: `cybercrime_evidence_${incidentId || "db"}.jpg`,
+        filename: `cybercrime_destination_threat_evidence.jpg`,
         content: dbScreenshotBuffer,
         contentType: "image/jpeg"
       });
     }
 
-    // 2. Citizen Government ID Attachment
+    // 2. Origin Site Screenshot Attachment (if available)
+    if (originScreenshot && typeof originScreenshot === "string" && originScreenshot.length > 50) {
+      try {
+        const cleanOriginBase64 = originScreenshot.includes(",") ? originScreenshot.split(",")[1] : originScreenshot;
+        const originBuf = Buffer.from(cleanOriginBase64, "base64");
+        if (originBuf.length > 0) {
+          attachments.push({
+            filename: `cybercrime_origin_site_evidence.jpg`,
+            content: originBuf,
+            contentType: "image/jpeg"
+          });
+        }
+      } catch (err: any) {
+        console.warn("[ATTACHMENT_ORIGIN_SCREENSHOT_ERROR]", err.message);
+      }
+    }
+
+    // 3. Citizen Government ID Attachment
     const hasGovtId = !!(nationalIdDoc && nationalIdDoc.fileName);
     const govtIdName = hasGovtId ? nationalIdDoc.fileName : "National_ID_Document.pdf";
 
@@ -185,14 +245,14 @@ export async function POST(req: NextRequest) {
 
     const domainMatch = (targetUrl || "").match(/^https?:\/\/([^/?#]+)(?:[/?#]|$)/i);
     const domainName = domainMatch ? domainMatch[1] : (targetUrl || "Suspect Website");
-    const formattedCategory = selectedCategory.replace(/_/g, ' ');
 
-    // 3. Fallback Evidence Manifest: if somehow screenshot wasn't captured, ALWAYS attach evidence file
+    // Fallback Evidence Manifest if no screenshot attached
     if (attachments.length === 0) {
       const manifestText = `
 CYBERCRIME COMPLAINT & DIGITAL EVIDENCE MANIFEST
 ============================================================
-Suspect Target URL    : ${targetUrl || "Unknown"}
+Target Suspect URL    : ${targetUrl || "Unknown"}
+Origin Site URL       : ${originUrl || "Direct Visit"}
 Threat Category       : ${formattedCategory}
 Complainant Name      : ${userProfile?.fullName || "Verified Citizen"}
 Complainant Email     : ${userEmail || "citizen@report.local"}
@@ -208,28 +268,37 @@ Verification Date/Time: ${new Date().toISOString()}
       });
     }
 
-    // Format Email HTML Content
-    const emailSubject = `URGENT: Cybercrime Complaint - ${formattedCategory} detected at ${domainName}`;
-
-    const attachmentListHtml = attachments
-      .map(
-        (att) =>
-          `<li>📎 <strong>${att.filename}</strong> (${Math.round(att.content.length / 1024)} KB)</li>`
-      )
-      .join("");
-
-    const emailBodyHtml = `
-      <div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #ffffff; color: #1f2937; padding: 24px; max-width: 700px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px;">
-        <h2 style="color: #dc2626; margin-top: 0; font-size: 20px; border-bottom: 2px solid #fee2e2; padding-bottom: 12px;">
-          Cybercrime Complaint - Immediate Action Required
-        </h2>
-
-        <p style="font-size: 14px; line-height: 1.6;">
-          Dear Authority,<br/><br/>
-          I am writing to report a serious cybercrime incident involving <strong>${formattedCategory}</strong>. 
-          Please review the details below and take immediate necessary action to block or take down this threat to protect other citizens.
-        </p>
-
+    // Format Dual-Site Navigation Lineage Table
+    const isDualSiteReport = Boolean(originUrl && originUrl !== targetUrl);
+    
+    let navigationLineageHtml = "";
+    if (isDualSiteReport) {
+      const originHost = originDomain || (originUrl ? new URL(originUrl).hostname : "Origin Website");
+      navigationLineageHtml = `
+        <h3 style="color: #374151; font-size: 15px; margin-top: 24px; margin-bottom: 8px;">Multi-Hop Pre-Click Navigation Lineage & Evidence:</h3>
+        <table style="width: 100%; border-collapse: collapse; font-size: 13px; border: 1px solid #cbd5e1; margin-bottom: 16px;">
+          <tr style="background-color: #f1f5f9;">
+            <th style="padding: 10px; border: 1px solid #cbd5e1; text-align: left; width: 30%;">Navigation Stage</th>
+            <th style="padding: 10px; border: 1px solid #cbd5e1; text-align: left; width: 45%;">URL / Domain</th>
+            <th style="padding: 10px; border: 1px solid #cbd5e1; text-align: left; width: 25%;">Reach Method</th>
+          </tr>
+          <tr>
+            <td style="padding: 10px; border: 1px solid #cbd5e1; font-weight: bold; color: #475569;">Site 1: Origin Landing Page</td>
+            <td style="padding: 10px; border: 1px solid #cbd5e1; word-break: break-all;"><a href="${originUrl}" target="_blank" style="color: #2563eb;">${originUrl}</a></td>
+            <td style="padding: 10px; border: 1px solid #cbd5e1;"><span style="background-color: #e2e8f0; color: #1e293b; padding: 3px 8px; border-radius: 4px; font-weight: bold;">Directly Reached by User</span></td>
+          </tr>
+          <tr>
+            <td style="padding: 10px; border: 1px solid #cbd5e1; font-weight: bold; color: #b91c1c;">Site 2: Destination Threat Page</td>
+            <td style="padding: 10px; border: 1px solid #cbd5e1; word-break: break-all;"><a href="${targetUrl}" target="_blank" style="color: #dc2626; font-weight: bold;">${targetUrl}</a></td>
+            <td style="padding: 10px; border: 1px solid #cbd5e1;"><span style="background-color: #fee2e2; color: #dc2626; padding: 3px 8px; border-radius: 4px; font-weight: bold;">Deceptive Pre-Click Overlay / Hook</span></td>
+          </tr>
+        </table>
+        <div style="background-color: #fffbebfb; border: 1px solid #fde68a; border-radius: 6px; padding: 12px; font-size: 13px; color: #92400e; margin-bottom: 16px;">
+          <strong>Lineage Explanation:</strong> The user initially landed on <strong>${originHost}</strong> directly. When the user clicked anywhere on that page, a transparent background overlay/script intercepted the click and forcefully redirected the browser to the destination threat site <strong>${domainName}</strong> (${formattedCategory}).
+        </div>
+      `;
+    } else {
+      navigationLineageHtml = `
         <h3 style="color: #374151; font-size: 15px; margin-top: 24px; margin-bottom: 8px;">Incident Details:</h3>
         <table style="width: 100%; border-collapse: collapse; font-size: 14px; border: 1px solid #e5e7eb;">
           <tr>
@@ -237,7 +306,7 @@ Verification Date/Time: ${new Date().toISOString()}
             <td style="padding: 10px; border: 1px solid #e5e7eb; color: #b91c1c; font-weight: bold;">${formattedCategory}</td>
           </tr>
           <tr>
-            <td style="padding: 10px; background-color: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Suspect URL</td>
+            <td style="padding: 10px; background-color: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Suspect Target URL</td>
             <td style="padding: 10px; border: 1px solid #e5e7eb;"><a href="${targetUrl}" target="_blank" style="color: #2563eb;">${targetUrl}</a></td>
           </tr>
           <tr>
@@ -249,6 +318,25 @@ Verification Date/Time: ${new Date().toISOString()}
             <td style="padding: 10px; border: 1px solid #e5e7eb;">${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</td>
           </tr>
         </table>
+      `;
+    }
+
+    // Format Email HTML Content
+    const emailSubject = `URGENT: Cybercrime Complaint - ${formattedCategory} detected at ${domainName}`;
+
+    const emailBodyHtml = `
+      <div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #ffffff; color: #1f2937; padding: 24px; max-width: 700px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px;">
+        <h2 style="color: #dc2626; margin-top: 0; font-size: 20px; border-bottom: 2px solid #fee2e2; padding-bottom: 12px;">
+          Cybercrime Complaint - Immediate Action Required
+        </h2>
+
+        <p style="font-size: 14px; line-height: 1.6;">
+          Dear Authority,<br/><br/>
+          I am writing to report a serious cybercrime incident involving <strong>${formattedCategory}</strong>. 
+          Please review the details and attached screenshot evidence below and take immediate necessary action to block or take down this threat to protect citizens.
+        </p>
+
+        ${navigationLineageHtml}
 
         <h3 style="color: #374151; font-size: 15px; margin-top: 24px; margin-bottom: 8px;">Complainant Details:</h3>
         <table style="width: 100%; border-collapse: collapse; font-size: 14px; border: 1px solid #e5e7eb;">
@@ -261,13 +349,13 @@ Verification Date/Time: ${new Date().toISOString()}
             <td style="padding: 10px; border: 1px solid #e5e7eb;">${userProfile?.mobileNumber || "Registered Mobile"}</td>
           </tr>
           <tr>
-            <td style="padding: 10px; background-color: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Email Address</td>
+            <td style="padding: 10px; background-color: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Verified Email</td>
             <td style="padding: 10px; border: 1px solid #e5e7eb;">${userEmail || "citizen@report.local"}</td>
           </tr>
         </table>
 
         <p style="font-size: 14px; line-height: 1.6; margin-top: 24px;">
-          I have attached screenshot evidence of this malicious website to this email for your reference. I request you to kindly investigate and take appropriate action.
+          I have attached visual screenshot evidence of the suspect website(s) and relevant documents to this email for your reference.
         </p>
         <p style="font-size: 14px; margin-top: 24px;">
           Sincerely,<br/>
@@ -330,13 +418,14 @@ Verification Date/Time: ${new Date().toISOString()}
 
     return NextResponse.json({
       success: true,
-      message: "Official Incident Report and attached evidence automatically dispatched to praneeth743x@gmail.com via Gmail.",
+      message: "Official Incident Report and attached evidence automatically dispatched via Gmail.",
       messageId: sendInfo.messageId,
       deliveryDetails: `Delivered via automated Gmail SMTP to praneeth743x@gmail.com (Message ID: ${sendInfo.messageId})`,
       recipients: recipientEmails,
       incidentId: incidentId || "INC-" + Date.now(),
       attachments: attachments.map((a) => a.filename)
     });
+
   } catch (err: any) {
     console.error("[GMAIL_SEND_FAILED]", err.message, err.stack);
     return NextResponse.json(

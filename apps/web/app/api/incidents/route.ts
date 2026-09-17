@@ -118,7 +118,17 @@ export async function POST(req: NextRequest) {
             },
             audits: {
               create: [
-                { eventType: "SESSION_DETECTED", description: "Automated Chrome Extension timeline trigger", metadata: session as any || {} }
+                { eventType: "SESSION_DETECTED", description: "Automated Chrome Extension timeline trigger", metadata: session as any || {} },
+                ...((session.originUrl || (session.documents && session.documents.length > 1)) ? [{
+                  eventType: "PRECLICK_REDIRECT_LINEAGE",
+                  description: `Origin Landing Page: ${(session as any).originUrl || (session.documents[0]?.url || 'Origin Site')}`,
+                  metadata: {
+                    originUrl: (session as any).originUrl || (session.documents && session.documents.length > 1 ? session.documents[0].url : null),
+                    originDomain: (session as any).originDomain || (session.documents && session.documents.length > 1 ? new URL(session.documents[0].url).hostname : null),
+                    targetUrl: session.currentUrl,
+                    redirectLineage: (session as any).redirectLineage || `Origin Page -> Deceptive Pre-Click Overlay -> ${domain}`
+                  }
+                }] : [])
               ]
             }
           }

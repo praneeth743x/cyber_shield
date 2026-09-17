@@ -10,7 +10,7 @@ interface Rule {
 
 // Semantic Topic Groups with subcategory metadata
 export const SEMANTIC_TOPICS: Record<string, { terms: string[], category: Category, subcategory: string, weight: number }> = {
-  // PIRACY
+  // 1. PIRACY
   movie_piracy: { terms: ["free movie download", "watch movie online free", "camrip", "hdrip 1080p", "web-dl movie", "download full movie free", "bollywood movie download", "hollywood movie download"], category: "PIRACY", subcategory: "movie_piracy", weight: 4 },
   tv_piracy: { terms: ["free tv series download", "download all episodes free", "watch season online free", "hd tv pack download"], category: "PIRACY", subcategory: "tv_piracy", weight: 4 },
   sports_piracy: { terms: ["free live sports stream", "watch epl live free", "ipl stream free online", "free ppv stream"], category: "PIRACY", subcategory: "sports_streaming_piracy", weight: 4 },
@@ -20,19 +20,38 @@ export const SEMANTIC_TOPICS: Record<string, { terms: string[], category: Catego
   book_piracy: { terms: ["free pdf ebook download", "epub torrent free", "libgen book download"], category: "PIRACY", subcategory: "book_piracy", weight: 4 },
   torrent_piracy: { terms: ["magnet:?xt=", "torrent file download", "piratebay mirror", "1337x torrent", "yts torrent", "rarbg torrent", "nyaa torrent"], category: "PIRACY", subcategory: "torrent_piracy", weight: 5 },
 
-  // GAMBLING / BETTING
+  // 2. GAMBLING / BETTING
   gambling_core: { terms: ["casino", "bookmaker", "bookmakers", "sportsbook", "satta matka", "live roulette", "sports betting", "betting app", "betting apps", "betting site", "betting sites", "top betting", "best betting", "satta king", "kalyan matka", "dragon vs tiger", "color prediction game", "aviator crash game"], category: "BETTING_GAMBLING", subcategory: "illegal_betting", weight: 4 },
   gambling_secondary: { terms: ["jackpot", "slot machine", "blackjack table", "live dealer", "win real cash", "instant withdrawal betting", "claim offer", "welcome bonus"], category: "BETTING_GAMBLING", subcategory: "illegal_betting", weight: 2 },
 
-  // PHISHING & FRAUD
-  banking_phishing: { terms: ["verify your bank account", "update netbanking password", "sbi account suspended", "hdfc kyc update", "icici security alert"], category: "PHISHING", subcategory: "banking_phishing", weight: 5 },
-  kyc_phishing: { terms: ["pancard kyc mandatory", "aadhaar kyc update required", "complete kyc verification now", "sim card block alert"], category: "PHISHING", subcategory: "kyc_phishing", weight: 5 },
-  financial_fraud: { terms: ["guaranteed investment return", "double your crypto in 24h", "bitcoin multiplier", "unregistered broker trade", "refund processed click here"], category: "FINANCIAL_FRAUD", subcategory: "investment_scam", weight: 4 },
+  // 3. FAKE BANKING & CREDENTIAL PHISHING
+  banking_phishing: { terms: ["verify your bank account", "update netbanking password", "sbi account suspended", "hdfc kyc update", "icici security alert", "debit card pin verification", "credit card cvv required"], category: "PHISHING", subcategory: "banking_phishing", weight: 5 },
+  kyc_phishing: { terms: ["pancard kyc mandatory", "aadhaar kyc update required", "complete kyc verification now", "sim card block alert", "account will be blocked in 24 hours"], category: "PHISHING", subcategory: "kyc_phishing", weight: 5 },
+  credential_phishing: { terms: ["sign in to continue", "verify email address", "session expired re-enter password", "unauthorized login attempt detected", "confirm password reset"], category: "PHISHING", subcategory: "credential_phishing", weight: 4 },
 
-  // MALWARE
-  malware_download: { terms: ["download installer now", "flash player update required", "codec required to play video", "browser update mandatory", "pc infected call support"], category: "MALWARE", subcategory: "malicious_download", weight: 5 },
+  // 4. FINANCIAL & PAYMENT FRAUD
+  payment_fraud: { terms: ["enter upi pin to receive money", "fake upi gateway", "refund payment processed", "collect request upi scam", "payment verification failed re-enter card"], category: "FINANCIAL_FRAUD", subcategory: "payment_fraud", weight: 5 },
+  investment_scam: { terms: ["guaranteed investment return", "double your crypto in 24h", "bitcoin multiplier", "unregistered broker trade", "guaranteed profit scheme"], category: "FINANCIAL_FRAUD", subcategory: "investment_scam", weight: 4 },
+  loan_scam: { terms: ["instant pre-approved loan", "pay processing fee advance", "loan approval agent", "nbfc loan processing fee"], category: "FINANCIAL_FRAUD", subcategory: "loan_scam", weight: 4 },
+  refund_scam: { terms: ["refund pending click here", "tax refund processed enter card", "overpaid refund claim upi", "instant refund verification"], category: "FINANCIAL_FRAUD", subcategory: "refund_scam", weight: 4 },
+  recharge_bill_scam: { terms: ["electricity bill overdue disconnection", "mobile recharge cashback claim", "broadband bill overdue notice", "gas connection suspended tonight"], category: "FINANCIAL_FRAUD", subcategory: "recharge_bill_scam", weight: 4 },
 
-  // ADULT / INAPPROPRIATE
+  // 5. IMPERSONATION SCAMS (Govt, Customer Care, Courier, Challan, Job, Shopping)
+  customer_care_scam: { terms: ["call customer care immediately", "toll free support helpline", "call helpline number", "install remote desktop support"], category: "ONLINE_SCAM", subcategory: "customer_care_scam", weight: 5 },
+  shopping_scam: { terms: ["99% discount flash sale", "pay shipping fee luxury gift", "counterfeit offer claim", "checkout discount offer"], category: "ONLINE_SCAM", subcategory: "shopping_scam", weight: 3 },
+  job_scam: { terms: ["interview registration fee required", "pay fee for job confirmation", "work from home guaranteed daily income", "government recruitment registration fee"], category: "ONLINE_SCAM", subcategory: "job_scam", weight: 4 },
+  government_impersonation: { terms: ["official government scheme grant", "subsidy approved pay registration", "fake official govt portal", "government service fee claim"], category: "ONLINE_SCAM", subcategory: "government_impersonation", weight: 4 },
+  echallan_scam: { terms: ["traffic fine pending pay online", "echallan transport authority notice", "vehicle impound fine notice"], category: "ONLINE_SCAM", subcategory: "echallan_scam", weight: 5 },
+  courier_scam: { terms: ["parcel held at customs", "delivery address verification fee", "package rescheduling clearance charge"], category: "ONLINE_SCAM", subcategory: "courier_scam", weight: 4 },
+
+  // 6. MALWARE, CAPTCHA & TECH SUPPORT SCAMS
+  malware_download: { terms: ["download installer now", "flash player update required", "codec required to play video", "browser update mandatory", "fake software installer"], category: "MALWARE", subcategory: "malicious_download", weight: 5 },
+  fake_captcha: { terms: ["press win+r and paste command", "powershell command verify human", "copy command to verify captcha", "browser verification executable"], category: "MALWARE", subcategory: "fake_captcha", weight: 5 },
+  tech_support_scam: { terms: ["call microsoft support immediately", "windows defender alert virus found", "trojan detected call number", "system locked call security"], category: "ONLINE_SCAM", subcategory: "tech_support_scam", weight: 5 },
+  fake_antivirus: { terms: ["system scan 5 viruses found", "trojan infection report", "antivirus expired renew immediately", "spyware detected pay removal"], category: "ONLINE_SCAM", subcategory: "fake_antivirus", weight: 4 },
+  giveaway_scam: { terms: ["you have won iphone", "free gift card claim winner", "spin the wheel prize claim", "lottery winner selected pay shipping"], category: "ONLINE_SCAM", subcategory: "giveaway_scam", weight: 4 },
+
+  // 7. ADULT / INAPPROPRIATE
   adult_core: { terms: ["porn", "xvideos", "pornhub", "chaturbate", "escort service", "explicit adult content"], category: "INAPPROPRIATE_CONTENT", subcategory: "adult_content", weight: 4 }
 };
 

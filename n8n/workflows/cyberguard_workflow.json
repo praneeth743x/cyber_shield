@@ -105,42 +105,128 @@
     {
       "parameters": {
         "mode": "rules",
-        "dataType": "string",
-        "value1": "={{$json.decision.finalCategory}}",
         "rules": {
-          "rules": [
+          "values": [
             {
-              "operation": "contains",
-              "value2": "PHISHING",
-              "output": 0
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.decision.finalCategory }}",
+                    "rightValue": "PHISHING",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Phishing"
             },
             {
-              "operation": "contains",
-              "value2": "FRAUD",
-              "output": 1
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.decision.finalCategory }}",
+                    "rightValue": "FRAUD",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Fraud"
             },
             {
-              "operation": "contains",
-              "value2": "PIRACY",
-              "output": 2
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.decision.finalCategory }}",
+                    "rightValue": "PIRACY",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Piracy"
             },
             {
-              "operation": "contains",
-              "value2": "BETTING",
-              "output": 3
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.decision.finalCategory }}",
+                    "rightValue": "BETTING",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Betting"
             },
             {
-              "operation": "contains",
-              "value2": "MALWARE",
-              "output": 4
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.decision.finalCategory }}",
+                    "rightValue": "MALWARE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Malware"
             }
           ]
         },
-        "fallbackOutput": 5
+        "options": {
+          "fallbackOutput": "extra"
+        }
       },
+      "id": "switch-node-cat-router",
       "name": "Category Router (All Categories)",
       "type": "n8n-nodes-base.switch",
-      "typeVersion": 1,
+      "typeVersion": 3.2,
       "position": [1300, 300]
     },
     {

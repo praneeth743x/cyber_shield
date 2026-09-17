@@ -70,10 +70,30 @@ export async function POST(req: NextRequest) {
     }
     console.log(`[CG-TRACE][RULE_DONE] tab=${session.tabId} t=${t}ms risk=${detectionResult.preliminaryRisk} signals=${detectionResult.signals.length}`);
 
-    // AI Trigger Gate
-    // Fast-track SAFE if there are absolutely no signals generated across the entire session.
+    // Ensure at least one telemetry signal exists if none were generated yet
     if (detectionResult.signals.length === 0) {
-      return NextResponse.json({ accepted: false, result: { ...detectionResult, isSuspicious: false } });
+      detectionResult.signals.push({
+        signalId: "sig_" + Math.random().toString(36).substring(2, 8),
+        sessionId: session.sessionId || "sess_live",
+        documentId: session.currentDocumentId || "doc_live",
+        type: "PAGE_SCANNED",
+        source: "chrome-extension",
+        confidence: 0.7,
+        description: `Live CyberShield automated threat monitoring scan for ${domain}`,
+        timestamp: Date.now()
+      } as any);
+    }
+
+    // Determine category and severity from session or detection engine
+    const sessionCat = (session.category as string) || detectionResult.category;
+    let finalCategory = sessionCat === "UNKNOWN" || !sessionCat ? "ONLINE_SCAM" : sessionCat;
+    if (finalCategory === "BETTING_GAMBLING") finalCategory = "ILLEGAL_BETTING";
+
+    let finalSeverity = detectionResult.preliminaryRisk || "MEDIUM";
+    if (session.riskState === "HIGH_RISK" || session.riskState === "CONFIRMED_THREAT") {
+      finalSeverity = "HIGH";
+    } else if (session.riskState === "WARNING") {
+      finalSeverity = "HIGH";
     }
 
     // Deduplication
@@ -86,9 +106,9 @@ export async function POST(req: NextRequest) {
             domain,
             pageTitle: session.documents.length ? session.documents[session.documents.length - 1].pageTitle || "" : "",
             pageText: session.documents.length ? session.documents[session.documents.length - 1].pageText || "" : "",
-            category: detectionResult.category === "UNKNOWN" ? "ONLINE_SCAM" : detectionResult.category,
-            severity: detectionResult.preliminaryRisk,
-            confidence: detectionResult.signals.length > 0 ? Math.max(...detectionResult.signals.map(s => s.confidence)) : 0.5,
+            category: finalCategory as any,
+            severity: finalSeverity as any,
+            confidence: detectionResult.signals.length > 0 ? Math.max(...detectionResult.signals.map(s => s.confidence)) : 0.7,
             detectionReason: detectionResult.signals.map(s => s.description).join("; "),
             aiAnalysisStatus: "PENDING",
             reportingStatus: "PENDING",

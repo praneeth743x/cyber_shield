@@ -1744,13 +1744,14 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
     }
   }
 
-  // Rate limit cloud API calls per domain
+  // Rate limit cloud API calls per domain unless threat signals or forceReport are present
   const domain = extractDomain(session.currentUrl || tab.url);
-  if (!forceReport && domain && domainAnalysisCache.has(domain)) {
-    console.log(`[CG-TRACE][CACHE_HIT] Domain ${domain} already analyzed this session. Skipping remote API.`);
+  const hasThreats = session.threatSignals.length > 0 || session.riskState === "WARNING" || session.riskState === "HIGH_RISK" || session.riskState === "CONFIRMED_THREAT";
+  if (!forceReport && !hasThreats && domain && domainAnalysisCache.has(domain)) {
+    console.log(`[CG-TRACE][CACHE_HIT] Domain ${domain} already analyzed. Skipping remote API.`);
     return;
   }
-  if (domain) {
+  if (domain && !hasThreats) {
     domainAnalysisCache.add(domain);
   }
 

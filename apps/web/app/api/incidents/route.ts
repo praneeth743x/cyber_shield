@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
             url: session.currentUrl,
             domain,
             pageTitle: session.documents.length ? session.documents[session.documents.length - 1].pageTitle || "" : "",
-            pageText: session.documents.length ? session.documents[session.documents.length - 1].pageText || "" : "",
+            pageText: session.documents.length ? (session.documents[session.documents.length - 1].pageText || "").slice(0, 2000) : "",
             category: finalCategory as any,
             severity: finalSeverity as any,
             confidence: detectionResult.signals.length > 0 ? Math.max(...detectionResult.signals.map(s => s.confidence)) : 0.7,
@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
             },
             audits: {
               create: [
-                { eventType: "SESSION_DETECTED", description: "Automated Chrome Extension timeline trigger", metadata: session as any || {} },
+                { eventType: "SESSION_DETECTED", description: "Automated Chrome Extension timeline trigger", metadata: { sessionId: session.sessionId, currentUrl: session.currentUrl, category: finalCategory } },
                 ...((session.originUrl || (session.documents && session.documents.length > 1)) ? [{
                   eventType: "PRECLICK_REDIRECT_LINEAGE",
                   description: `Origin Landing Page: ${(session as any).originUrl || (session.documents[0]?.url || 'Origin Site')}`,
@@ -168,8 +168,7 @@ export async function POST(req: NextRequest) {
                 metadata: {
                   capturedBy: "chrome-extension",
                   size: evidence.size,
-                  sessionId: session.sessionId,
-                  screenshotDataUrl: body.screenshot
+                  sessionId: session.sessionId
                 }
               }
             });

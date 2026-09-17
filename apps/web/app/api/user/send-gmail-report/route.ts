@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@cyberguard/database";
 import nodemailer from "nodemailer";
+import { storeScreenshot } from "@/lib/evidence-storage";
 
 export const dynamic = "force-dynamic";
 
@@ -127,6 +128,80 @@ export async function POST(req: NextRequest) {
         }
 
         realIncidentId = realIncident.id;
+
+        // Save screenshot into Database Evidence table
+        if (screenshot && typeof screenshot === "string" && screenshot.length > 50) {
+          try {
+            const evidence = await storeScreenshot(realIncident.id, screenshot);
+            evidenceHash = evidence.hash;
+            const newEv = await prisma.evidence.create({
+              data: {
+                incidentId: realIncident.id,
+                type: "SCREENSHOT",
+                storagePath: evidence.storagePath,
+                mimeType: evidence.mimeType,
+                hash: evidence.hash,
+                metadata: {
+                  capturedBy: "gmail-report-dispatcher",
+                  size: evidence.size,
+                  screenshotDataUrl: screenshot,
+                  originUrl,
+                  originDomain,
+                  redirectLineage
+                }
+              }
+            });
+            realIncident.evidence = [newEv];
+            console.log(`[EVIDENCE_CREATED_FOR_REPORT] Screenshot stored for incident ${realIncident.id}`);
+          } catch (evErr: any) {
+            console.warn("[EVIDENCE_CREATE_NOTICE]", evErr.message);
+          }
+        }
+
+        // Execute Gemini Vision AI Visual Evaluation
+        const geminiApiKey = process.env.GEMINI_API_KEY || "AQ.Ab8RN6JIUpzGr1wALEXtGLoR5exX2xJ2DOMa6SFcffrclxkOsw";
+        const screenshotData = screenshot || (realIncident.evidence?.[0]?.metadata as any)?.screenshotDataUrl;
+        if (geminiApiKey && screenshotData && typeof screenshotData === "string" && screenshotData.length > 50) {
+          try {
+            const cleanBase64 = screenshotData.includes(",") ? screenshotData.split(",")[1] : screenshotData;
+            const promptText = `Analyze this webpage screenshot and page URL for cyber security threats. Check for: 1. ILLEGAL_BETTING (betting, casino, satta), 2. PHISHING_SCAM (credential theft, bank scam), 3. MALWARE_DISTRIBUTION (fake download/install/update button), 4. INAPPROPRIATE_CONTENT (adult content), 5. UNAUTHORIZED_REDIRECT (pre-click redirect trap). Return JSON: {"isThreat": boolean, "category": "ILLEGAL_BETTING" | "PHISHING_SCAM" | "MALWARE_DISTRIBUTION" | "INAPPROPRIATE_CONTENT" | "UNAUTHORIZED_REDIRECT" | "SAFE", "severity": "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "SAFE", "reason": "concise description of visual findings"}`;
+            const models = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-2.0-flash"];
+            for (const m of models) {
+              const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${geminiApiKey}`;
+              const parts: any[] = [
+                { text: `${promptText}\nTarget URL: ${targetUrl}\nOrigin URL: ${originUrl || 'Direct'}\nCategory: ${selectedCategory}` },
+                { inline_data: { mime_type: "image/jpeg", data: cleanBase64 } }
+              ];
+              const aiRes = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ contents: [{ parts }], generationConfig: { response_mime_type: "application/json" } })
+              });
+              if (aiRes.ok) {
+                const gData = await aiRes.json();
+                const txt = gData.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (txt) {
+                  const parsedAi = JSON.parse(txt);
+                  let mappedCat = parsedAi.category || selectedCategory;
+                  if (mappedCat === "BETTING_GAMBLING") mappedCat = "ILLEGAL_BETTING";
+                  await prisma.incident.update({
+                    where: { id: realIncident.id },
+                    data: {
+                      aiAnalysisStatus: "COMPLETED",
+                      aiReason: parsedAi.reason || `Gemini Vision AI: Visual evaluation completed for ${mappedCat}.`,
+                      category: mappedCat as any,
+                      severity: (parsedAi.severity && parsedAi.severity !== "SAFE" ? parsedAi.severity : realIncident.severity) as any
+                    }
+                  });
+                  console.log(`[GMAIL_REPORT][AI_EVAL_COMPLETED] incidentId=${realIncident.id} category=${mappedCat} severity=${parsedAi.severity}`);
+                  break;
+                }
+              }
+            }
+          } catch (aiErr: any) {
+            console.warn("[GMAIL_REPORT][AI_EVAL_NOTICE]", aiErr.message);
+          }
+        }
 
         // Also record a Complaint in database for reporting channel tracking
         if (activePortals.length > 0) {

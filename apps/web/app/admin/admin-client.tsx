@@ -121,9 +121,16 @@ export default function AdminDashboardClient({
   // Extract screenshot URL from incident evidence
   const getEvidenceScreenshotUrl = (inc: any) => {
     if (!inc || !inc.evidence || !inc.evidence.length) return null;
-    const ev = inc.evidence.find((e: any) => e.type === "SCREENSHOT" || e.metadata?.screenshotDataUrl);
-    if (!ev) return inc.evidence[0]?.metadata?.screenshotDataUrl || null;
-    return ev.metadata?.screenshotDataUrl || ev.storagePath || null;
+    const ev = inc.evidence.find((e: any) => e.type === "SCREENSHOT" || e.metadata?.screenshotDataUrl || e.metadata?.dataUrl);
+    const targetEv = ev || inc.evidence[0];
+    const rawUrl = targetEv?.metadata?.screenshotDataUrl || targetEv?.metadata?.dataUrl;
+    if (rawUrl) return rawUrl;
+    if (targetEv?.storagePath && targetEv.storagePath.startsWith("data:image")) return targetEv.storagePath;
+    if (targetEv?.storagePath) {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://pxjoqgocrzkjkzbvclfk.supabase.co";
+      return `${supabaseUrl}/storage/v1/object/public/cyberguard-evidence/${targetEv.storagePath}`;
+    }
+    return null;
   };
 
   return (

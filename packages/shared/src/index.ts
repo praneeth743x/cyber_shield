@@ -73,20 +73,32 @@ export enum ThreatCategoryEnum {
   WORK_FROM_HOME_SCAM = "work_from_home_scam"
 }
 
+export interface ThreatEvidence {
+  type: "url" | "domain" | "content" | "dom" | "behavior" | "navigation" | "redirect" | "download" | "reputation";
+  signal: string;
+  weight?: number;
+  description?: string;
+  metadata?: any;
+}
+
 export interface ThreatAssessment {
   category: string;
   subcategory?: string;
   severity: "info" | "low" | "medium" | "high" | "critical";
   confidence: number;
   reasons: string[];
+  evidence?: ThreatEvidence[];
+  assessmentType?: "current_page" | "pre_click" | "navigation" | "destination";
+  sourceUrl?: string;
   destinationUrl?: string;
-  timestamp: number;
   isDynamicDestination?: boolean;
+  timestamp: number;
 }
 
 export interface ThreatState {
   currentThreat?: ThreatAssessment;
   preClickThreat?: ThreatAssessment;
+  destinationThreat?: ThreatAssessment;
   lastNavigationThreat?: ThreatAssessment;
 }
 

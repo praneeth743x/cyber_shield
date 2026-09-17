@@ -214,6 +214,101 @@ export function generateSignals(session: any): DetectionResult {
   };
 }
 
+export interface MultiSignalInput {
+  url?: string;
+  domain?: string;
+  pageTitle?: string;
+  pageText?: string;
+  domElements?: {
+    hasPasswordInput?: boolean;
+    hasFakeInstallButtons?: boolean;
+    hasTransparentOverlay?: boolean;
+    hasBettingLinks?: boolean;
+  };
+  behaviorEvents?: Array<{ type: string; context?: any }>;
+  redirectChain?: Array<{ url: string; status?: number; domain?: string }>;
+}
+
+export function evaluateMultiSignalRisk(input: MultiSignalInput): any {
+  const evidence: any[] = [];
+  let category = "SAFE";
+  let subcategory = "safe";
+  let severity: "info" | "low" | "medium" | "high" | "critical" = "info";
+  let confidence = 0.0;
+
+  const urlStr = (input.url || "").toLowerCase();
+  const domainStr = (input.domain || "").toLowerCase();
+  const titleStr = (input.pageTitle || "").toLowerCase();
+  const textStr = (input.pageText || "").toLowerCase();
+
+  const isContextuallySafe = CONTEXTUAL_SAFE_PATTERNS.some(pat => textStr.includes(pat) || titleStr.includes(pat));
+  const isKnownSafe = KNOWN_SAFE_DOMAINS.some(d => domainStr === d || domainStr.endsWith("." + d));
+
+  if (isContextuallySafe) {
+    evidence.push({ type: "content", signal: "CONTEXTUAL_SAFE_ARTICLE", weight: -10, description: "Educational, news, or legal reference context detected." });
+  }
+
+  const isPiracyDomain = PIRACY_DOMAINS.some(d => domainStr.includes(d));
+  if (isPiracyDomain && !isContextuallySafe) {
+    category = "PIRACY";
+    subcategory = "torrent_piracy";
+    evidence.push({ type: "domain", signal: "KNOWN_PIRACY_DOMAIN", weight: 5, description: `Known piracy portal domain (${domainStr}).` });
+  }
+
+  const isBettingDomain = BETTING_PLATFORM_DOMAINS.some(d => domainStr.includes(d));
+  if (isBettingDomain && !isContextuallySafe) {
+    category = "BETTING_GAMBLING";
+    subcategory = "illegal_betting";
+    evidence.push({ type: "domain", signal: "KNOWN_BETTING_DOMAIN", weight: 5, description: `Known gambling domain (${domainStr}).` });
+  }
+
+  if (input.domElements?.hasPasswordInput && !isKnownSafe && !isContextuallySafe) {
+    if (category === "SAFE") {
+      category = "PHISHING";
+      subcategory = "credential_phishing";
+    }
+    evidence.push({ type: "dom", signal: "UNVERIFIED_LOGIN_FORM", weight: 4, description: "Credential password field on unverified domain." });
+  }
+
+  if (input.domElements?.hasFakeInstallButtons && !isContextuallySafe) {
+    if (category === "SAFE") {
+      category = "MALWARE";
+      subcategory = "malicious_download";
+    }
+    evidence.push({ type: "dom", signal: "DECEPTIVE_INSTALL_PROMPT", weight: 5, description: "Fake software/update installation prompt." });
+  }
+
+  if (input.domElements?.hasTransparentOverlay) {
+    evidence.push({ type: "behavior", signal: "CLICKJACK_OVERLAY", weight: 6, description: "Transparent clickjack overlay covering viewport." });
+  }
+
+  if (input.redirectChain && input.redirectChain.length >= 3) {
+    evidence.push({ type: "redirect", signal: "MULTI_HOP_REDIRECT", weight: 4, description: `Multi-hop redirection chain (${input.redirectChain.length} hops).` });
+  }
+
+  const totalWeight = evidence.reduce((acc, ev) => acc + (ev.weight || 0), 0);
+  if (totalWeight >= 6) {
+    severity = "high";
+    confidence = Math.min(0.98, 0.70 + (totalWeight * 0.04));
+  } else if (totalWeight >= 4) {
+    severity = "medium";
+    confidence = 0.75;
+  } else if (totalWeight > 0 && category !== "SAFE") {
+    severity = "low";
+    confidence = 0.50;
+  }
+
+  return {
+    category,
+    subcategory,
+    severity,
+    confidence,
+    evidence,
+    assessmentType: "current_page",
+    timestamp: Date.now()
+  };
+}
+
 export const detect = (input: any) => {
   if (typeof input === "object" && input.url) {
     const url = input.url.toLowerCase();

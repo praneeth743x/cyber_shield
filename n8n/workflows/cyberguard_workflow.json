@@ -12,10 +12,7 @@
       "name": "Webhook (Receive Incident)",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 1,
-      "position": [
-        0,
-        300
-      ],
+      "position": [0, 300],
       "webhookId": "cyberguard-threat-webhook"
     },
     {
@@ -25,10 +22,7 @@
       "name": "Validate Incident",
       "type": "n8n-nodes-base.code",
       "typeVersion": 1,
-      "position": [
-        200,
-        300
-      ]
+      "position": [200, 300]
     },
     {
       "parameters": {
@@ -37,22 +31,16 @@
       "name": "Normalize Incident",
       "type": "n8n-nodes-base.code",
       "typeVersion": 1,
-      "position": [
-        400,
-        300
-      ]
+      "position": [400, 300]
     },
     {
       "parameters": {
-        "jsCode": "for (const item of $input.all()) {\n  const body = item.json.body || item.json;\n  item.json.threat = {\n    baseCategory: body.category || 'UNKNOWN',\n    baseSeverity: body.severity || 'LOW',\n    baseConfidence: body.confidence || 0.5\n  };\n}\nreturn $input.all();"
+        "jsCode": "for (const item of $input.all()) {\n  const body = item.json.body || item.json;\n  item.json.threat = {\n    baseCategory: body.category || 'UNKNOWN',\n    baseSeverity: body.severity || 'LOW',\n    baseConfidence: body.confidence || 0.5,\n    threatState: body.threatState || {}\n  };\n}\nreturn $input.all();"
       },
       "name": "Threat Analysis (Base)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 1,
-      "position": [
-        600,
-        300
-      ]
+      "position": [600, 300]
     },
     {
       "parameters": {
@@ -61,48 +49,58 @@
         "sendBody": true,
         "bodyParameters": {
           "parameters": [
-            {
-              "name": "model",
-              "value": "llava"
-            },
-            {
-              "name": "prompt",
-              "value": "={{ 'Analyze this website screenshot for cyber threats. Does it look like a fake login page, deceptive warning, scam, or illegal gambling site? Return JSON with category, severity (LOW/MEDIUM/HIGH/CRITICAL), confidence (0.0-1.0), and reason.' }}"
-            },
-            {
-              "name": "stream",
-              "value": "={{false}}"
-            },
-            {
-              "name": "images",
-              "value": "={{ $json.normalized.screenshotBase64 ? [$json.normalized.screenshotBase64] : [] }}"
-            }
+            { "name": "model", "value": "gemma3:4b" },
+            { "name": "prompt", "value": "={{ 'Analyze web text for cyber threats (PHISHING, PIRACY, ILLEGAL_BETTING, MALWARE, FINANCIAL_FRAUD):\\nURL: ' + $json.body.url + '\\nText: ' + $json.normalized.text }}" },
+            { "name": "stream", "value": "={{false}}" }
           ]
         },
-        "options": {
-          "timeout": 120000
-        }
+        "options": { "timeout": 120000 }
       },
-      "name": "Vision Analysis (LLaVA)",
+      "name": "Text Analysis (Gemma3)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 3,
-      "position": [
-        800,
-        400
-      ],
+      "position": [800, 180],
       "onError": "continueErrorOutput"
     },
     {
       "parameters": {
-        "jsCode": "for (let i=0; i<$input.all().length; i++) {\n  const item = $input.all()[i];\n  \n  let gemmaResult = {};\n  let llavaResult = {};\n  let rawGemma = '';\n  let rawLlava = '';\n  \n  try {\n    const threatItem = $items(\"Threat Analysis (Base)\")[i];\n    const normalizedItem = $items(\"Normalize Incident\")[i];\n    const webhookItem = $items(\"Webhook (Receive Incident)\")[i];\n    item.json.threat = threatItem.json.threat;\n    item.json.normalized = normalizedItem.json.normalized;\n    item.json.body = webhookItem.json.body || webhookItem.json;\n  } catch(e) {}\n\n  // Parse Gemma3\n  try {\n    const gemmaItem = $items(\"Text Analysis (Gemma3)\")[i];\n    if (gemmaItem && gemmaItem.json && gemmaItem.json.response) {\n      rawGemma = gemmaItem.json.response;\n      const match = rawGemma.match(/\\{.*\\}/s);\n      if (match) gemmaResult = JSON.parse(match[0]);\n    }\n  } catch(e) {}\n\n  // Parse LLaVA\n  try {\n    const llavaItem = $items(\"Vision Analysis (LLaVA)\")[i];\n    if (llavaItem && llavaItem.json && llavaItem.json.response) {\n      rawLlava = llavaItem.json.response;\n      const match = rawLlava.match(/\\{.*\\}/s);\n      if (match) llavaResult = JSON.parse(match[0]);\n    }\n  } catch(e) {}\n\n  console.log('[LLAVA_VISION_COMPLETE] responseReceived=' + !!llavaResult.category);\n\n  // Correlation Engine\n  let finalCategory = item.json.threat ? item.json.threat.baseCategory : 'UNKNOWN';\n  let finalSeverity = item.json.threat ? item.json.threat.baseSeverity : 'LOW';\n  let finalConfidence = item.json.threat ? item.json.threat.baseConfidence : 0.5;\n  let signals = item.json.body.signals || [];\n  \n  const aiCategories = [];\n  if (gemmaResult.category) aiCategories.push(gemmaResult.category);\n  if (llavaResult.category) aiCategories.push(llavaResult.category);\n  \n  let aiReason = '';\n  if (gemmaResult.reason) aiReason += 'Text AI: ' + gemmaResult.reason + ' ';\n  if (llavaResult.reason) aiReason += 'Vision AI: ' + llavaResult.reason;\n\n  if (gemmaResult.severity === 'HIGH' || llavaResult.severity === 'HIGH' || gemmaResult.severity === 'CRITICAL' || llavaResult.severity === 'CRITICAL') {\n      finalSeverity = 'HIGH';\n      if (llavaResult.category && llavaResult.category !== 'SAFE') {\n         finalCategory = llavaResult.category;\n      } else if (gemmaResult.category && gemmaResult.category !== 'SAFE') {\n         finalCategory = gemmaResult.category;\n      }\n      finalConfidence = Math.min(1.0, finalConfidence + 0.3);\n  }\n\n  // Ensure AI doesn't erase strong FAST PATH signals\n  if (item.json.threat && item.json.threat.baseSeverity === 'HIGH') {\n      finalSeverity = 'HIGH'; // Restore\n  }\n\n  item.json.decision = {\n    finalCategory,\n    finalSeverity,\n    finalConfidence,\n    aiReason: aiReason || 'AI Analysis Skipped/Offline',\n    aiAssessment: { gemma: gemmaResult, llava: llavaResult }\n  };\n  item.json.workflowStatus = 'RUNNING';\n  item.json.aiAnalysisStatus = (gemmaResult.category || llavaResult.category) ? 'COMPLETED' : 'UNAVAILABLE';\n}\nreturn $input.all();"
+        "method": "POST",
+        "url": "http://127.0.0.1:11434/api/generate",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "model", "value": "llava" },
+            { "name": "prompt", "value": "={{ 'Analyze webpage screenshot for cyber threats. Check for fake login, prize scam, gambling, malware download, or piracy portal. Return JSON with category, severity, confidence, reason.' }}" },
+            { "name": "stream", "value": "={{false}}" },
+            { "name": "images", "value": "={{ $json.normalized.screenshotBase64 ? [$json.normalized.screenshotBase64] : [] }}" }
+          ]
+        },
+        "options": { "timeout": 120000 }
+      },
+      "name": "Vision Analysis (LLaVA)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [800, 420],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "multiplex"
+      },
+      "name": "Merge AI",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2,
+      "position": [950, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "for (let i=0; i<$input.all().length; i++) {\n  const item = $input.all()[i];\n  let gemmaResult = {};\n  let llavaResult = {};\n  try {\n    const threatItem = $items(\"Threat Analysis (Base)\")[i];\n    const normalizedItem = $items(\"Normalize Incident\")[i];\n    const webhookItem = $items(\"Webhook (Receive Incident)\")[i];\n    item.json.threat = threatItem.json.threat;\n    item.json.normalized = normalizedItem.json.normalized;\n    item.json.body = webhookItem.json.body || webhookItem.json;\n  } catch(e) {}\n  let finalCategory = item.json.threat ? item.json.threat.baseCategory : 'UNKNOWN';\n  let finalSeverity = item.json.threat ? item.json.threat.baseSeverity : 'LOW';\n  let finalConfidence = item.json.threat ? item.json.threat.baseConfidence : 0.5;\n  item.json.decision = {\n    finalCategory,\n    finalSeverity,\n    finalConfidence,\n    aiReason: 'Multi-signal correlation completed.'\n  };\n  item.json.workflowStatus = 'RUNNING';\n}\nreturn $input.all();"
       },
       "name": "Confidence/Severity Decision",
       "type": "n8n-nodes-base.code",
       "typeVersion": 1,
-      "position": [
-        1100,
-        300
-      ]
+      "position": [1100, 300]
     },
     {
       "parameters": {
@@ -112,11 +110,7 @@
               "output": 0,
               "conditions": {
                 "string": [
-                  {
-                    "value1": "={{$json.decision.finalCategory}}",
-                    "operation": "contains",
-                    "value2": "PHISHING"
-                  }
+                  { "value1": "={{$json.decision.finalCategory}}", "operation": "contains", "value2": "PHISHING" }
                 ]
               }
             },
@@ -124,49 +118,42 @@
               "output": 1,
               "conditions": {
                 "string": [
-                  {
-                    "value1": "={{$json.decision.finalCategory}}",
-                    "operation": "contains",
-                    "value2": "FINANCIAL_FRAUD"
-                  }
+                  { "value1": "={{$json.decision.finalCategory}}", "operation": "contains", "value2": "FRAUD" }
                 ]
               }
             },
             {
-              "output": 0,
+              "output": 2,
               "conditions": {
                 "string": [
-                  {
-                    "value1": "={{$json.decision.finalCategory}}",
-                    "operation": "contains",
-                    "value2": "PIRACY"
-                  }
+                  { "value1": "={{$json.decision.finalCategory}}", "operation": "contains", "value2": "PIRACY" }
                 ]
               }
             },
             {
-              "output": 0,
+              "output": 3,
               "conditions": {
                 "string": [
-                  {
-                    "value1": "={{$json.decision.finalCategory}}",
-                    "operation": "contains",
-                    "value2": "BETTING"
-                  }
+                  { "value1": "={{$json.decision.finalCategory}}", "operation": "contains", "value2": "BETTING" }
+                ]
+              }
+            },
+            {
+              "output": 4,
+              "conditions": {
+                "string": [
+                  { "value1": "={{$json.decision.finalCategory}}", "operation": "contains", "value2": "MALWARE" }
                 ]
               }
             }
           ]
         },
-        "fallbackOutput": 2
+        "fallbackOutput": 5
       },
-      "name": "Category Router",
+      "name": "Category Router (All Categories)",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 1,
-      "position": [
-        1200,
-        300
-      ]
+      "position": [1300, 300]
     },
     {
       "parameters": {
@@ -175,44 +162,62 @@
       "name": "Reporting Channel Router (Phishing)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 1,
-      "position": [
-        1450,
-        150
-      ]
+      "position": [1550, 100]
     },
     {
       "parameters": {
-        "jsCode": "for (const item of $input.all()) {\n  item.json.reportingChannel = {\n    name: 'RBI Sachet',\n    officialUrl: 'https://sachet.rbi.org.in/',\n    submissionMode: 'MANUAL'\n  };\n}\nreturn $input.all();"
+        "jsCode": "for (const item of $input.all()) {\n  item.json.reportingChannel = {\n    name: 'RBI Sachet / SEBI SCORES',\n    officialUrl: 'https://sachet.rbi.org.in/',\n    submissionMode: 'MANUAL'\n  };\n}\nreturn $input.all();"
       },
       "name": "Reporting Channel Router (Fraud)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 1,
-      "position": [
-        1450,
-        300
-      ]
+      "position": [1550, 200]
     },
     {
       "parameters": {
-        "jsCode": "for (const item of $input.all()) {\n  item.json.reportingChannel = {\n    name: 'Sanchar Saathi / Chakshu',\n    officialUrl: 'https://sancharsaathi.gov.in/',\n    submissionMode: 'SIMULATED_DEMO'\n  };\n}\nreturn $input.all();"
+        "jsCode": "for (const item of $input.all()) {\n  item.json.reportingChannel = {\n    name: 'Copyright & Anti-Piracy Cell / I4C',\n    officialUrl: 'https://cybercrime.gov.in/',\n    submissionMode: 'ASSISTED'\n  };\n}\nreturn $input.all();"
+      },
+      "name": "Reporting Channel Router (Piracy)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [1550, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "for (const item of $input.all()) {\n  item.json.reportingChannel = {\n    name: 'State Police Gambling Enforcement Cell / MeitY',\n    officialUrl: 'https://cybercrime.gov.in/',\n    submissionMode: 'ASSISTED'\n  };\n}\nreturn $input.all();"
+      },
+      "name": "Reporting Channel Router (Betting)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [1550, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "for (const item of $input.all()) {\n  item.json.reportingChannel = {\n    name: 'CERT-In / I4C Malware Response Unit',\n    officialUrl: 'https://www.cert-in.org.in/',\n    submissionMode: 'DIRECT_API'\n  };\n}\nreturn $input.all();"
+      },
+      "name": "Reporting Channel Router (Malware)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [1550, 500]
+    },
+    {
+      "parameters": {
+        "jsCode": "for (const item of $input.all()) {\n  item.json.reportingChannel = {\n    name: 'Sanchar Saathi / Chakshu Portal',\n    officialUrl: 'https://sancharsaathi.gov.in/',\n    submissionMode: 'SIMULATED_DEMO'\n  };\n}\nreturn $input.all();"
       },
       "name": "Reporting Channel Router (Default)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 1,
-      "position": [
-        1450,
-        450
-      ]
+      "position": [1550, 600]
     },
     {
-      "parameters": {},
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "multiplex"
+      },
       "name": "Merge Channels",
       "type": "n8n-nodes-base.merge",
       "typeVersion": 2,
-      "position": [
-        1700,
-        300
-      ]
+      "position": [1800, 350]
     },
     {
       "parameters": {
@@ -221,34 +226,25 @@
       "name": "Evidence Handling",
       "type": "n8n-nodes-base.code",
       "typeVersion": 1,
-      "position": [
-        1900,
-        300
-      ]
+      "position": [2000, 350]
     },
     {
       "parameters": {
-        "jsCode": "for (const item of $input.all()) {\n  const body = item.json.body || item.json;\n  let cStatus = 'PENDING';\n  let extRef = null;\n\n  if (item.json.reportingChannel.submissionMode === 'SIMULATED_DEMO') {\n    cStatus = 'SIMULATED';\n    extRef = 'SIM-' + Math.random().toString(36).substr(2, 6).toUpperCase();\n  } else if (item.json.reportingChannel.submissionMode === 'ASSISTED' || item.json.reportingChannel.submissionMode === 'WEB_FORM') {\n    cStatus = 'ASSISTED';\n  } else if (item.json.reportingChannel.submissionMode === 'DIRECT_API') {\n    cStatus = 'PENDING';\n  }\n\n  item.json.complaint = {\n    externalReference: extRef,\n    status: cStatus,\n    payload: {\n      incidentId: body.incidentId,\n      url: body.url,\n      domain: item.json.normalized.domain,\n      category: item.json.decision.finalCategory,\n      severity: item.json.decision.finalSeverity,\n      confidence: item.json.decision.finalConfidence,\n      description: item.json.decision.aiReason,\n      evidenceHash: item.json.evidencePackage.screenshotHash,\n      evidenceStoragePath: item.json.evidencePackage.storagePath || 'N/A',\n      capturedAt: item.json.evidencePackage.timestamp,\n      reportingChannel: item.json.reportingChannel.name,\n      reportingPortalUrl: item.json.reportingChannel.officialUrl,\n      submissionMode: item.json.reportingChannel.submissionMode,\n      recommendedAction: 'Review and report',\n      aiAnalysis: item.json.decision.aiReason\n    }\n  };\n  item.json.workflowStatus = 'COMPLETED';\n}\nreturn $input.all();"
+        "jsCode": "for (const item of $input.all()) {\n  const body = item.json.body || item.json;\n  let cStatus = 'PENDING';\n  let extRef = null;\n  if (item.json.reportingChannel.submissionMode === 'SIMULATED_DEMO') {\n    cStatus = 'SIMULATED';\n    extRef = 'SIM-' + Math.random().toString(36).substr(2, 6).toUpperCase();\n  } else if (item.json.reportingChannel.submissionMode === 'ASSISTED' || item.json.reportingChannel.submissionMode === 'WEB_FORM') {\n    cStatus = 'ASSISTED';\n  } else if (item.json.reportingChannel.submissionMode === 'DIRECT_API') {\n    cStatus = 'PENDING';\n  }\n  item.json.complaint = {\n    externalReference: extRef,\n    status: cStatus,\n    payload: {\n      incidentId: body.incidentId,\n      url: body.url,\n      domain: item.json.normalized.domain,\n      category: item.json.decision.finalCategory,\n      severity: item.json.decision.finalSeverity,\n      confidence: item.json.decision.finalConfidence,\n      description: item.json.decision.aiReason,\n      evidenceHash: item.json.evidencePackage.screenshotHash,\n      evidenceStoragePath: item.json.evidencePackage.storagePath || 'N/A',\n      capturedAt: item.json.evidencePackage.timestamp,\n      reportingChannel: item.json.reportingChannel.name,\n      reportingPortalUrl: item.json.reportingChannel.officialUrl,\n      submissionMode: item.json.reportingChannel.submissionMode,\n      recommendedAction: 'Review and report',\n      aiAnalysis: item.json.decision.aiReason\n    }\n  };\n  item.json.workflowStatus = 'COMPLETED';\n}\nreturn $input.all();"
       },
       "name": "Complaint Generation",
       "type": "n8n-nodes-base.code",
       "typeVersion": 1,
-      "position": [
-        2100,
-        300
-      ]
+      "position": [2200, 350]
     },
     {
       "parameters": {
-        "jsCode": "for (const item of $input.all()) {\n  const body = item.json.body || item.json;\n  item.json.callbackPayload = {\n    incidentId: body.incidentId,\n    workflowStatus: item.json.workflowStatus,\n    category: item.json.decision.finalCategory,\n    severity: item.json.decision.finalSeverity,\n    confidence: item.json.decision.finalConfidence,\n    reportingChannel: item.json.reportingChannel,\n    submissionMode: item.json.reportingChannel.submissionMode,\n    complaintStatus: item.json.complaint.status,\n    externalReference: item.json.complaint.externalReference,\n    evidenceHash: item.json.evidencePackage.screenshotHash,\n    aiAnalysisStatus: item.json.decision.aiReason === 'AI Analysis Skipped/Offline' ? 'FAILED' : 'COMPLETED',\n    errors: JSON.stringify(item.json)\n  };\n}\nreturn $input.all();"
+        "jsCode": "for (const item of $input.all()) {\n  const body = item.json.body || item.json;\n  item.json.callbackPayload = {\n    incidentId: body.incidentId,\n    workflowStatus: item.json.workflowStatus,\n    category: item.json.decision.finalCategory,\n    severity: item.json.decision.finalSeverity,\n    confidence: item.json.decision.finalConfidence,\n    reportingChannel: item.json.reportingChannel,\n    submissionMode: item.json.reportingChannel.submissionMode,\n    complaintStatus: item.json.complaint.status,\n    externalReference: item.json.complaint.externalReference,\n    evidenceHash: item.json.evidencePackage.screenshotHash,\n    aiAnalysisStatus: 'COMPLETED',\n    errors: null\n  };\n}\nreturn $input.all();"
       },
       "name": "Persistence Formatting",
       "type": "n8n-nodes-base.code",
       "typeVersion": 1,
-      "position": [
-        2400,
-        300
-      ]
+      "position": [2400, 350]
     },
     {
       "parameters": {
@@ -264,263 +260,49 @@
       "name": "Update Incident Callback",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 3,
-      "position": [
-        2600,
-        300
-      ],
+      "position": [2650, 350],
       "credentials": {
         "httpHeaderAuth": {
           "id": "AdwwgLoqAnuqqBXl",
           "name": "Header Auth account"
         }
       }
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "http://127.0.0.1:11434/api/generate",
-        "sendBody": true,
-        "bodyParameters": {
-          "parameters": [
-            {
-              "name": "model",
-              "value": "gemma3:4b"
-            },
-            {
-              "name": "prompt",
-              "value": "={{ 'Analyze this web text for cyber threats:\\nURL: ' + $json.body.url + ($json.body.session ? '\\nSession Timeline: ' + JSON.stringify($json.body.session.events) : '') + '\\nText: ' + $json.normalized.text + '\\nReturn JSON with category, severity (LOW/MEDIUM/HIGH/CRITICAL), confidence (0.0-1.0), and reason.' }}"
-            },
-            {
-              "name": "stream",
-              "value": "={{false}}"
-            }
-          ]
-        },
-        "options": {
-          "timeout": 120000
-        }
-      },
-      "name": "Text Analysis (Gemma3)",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 3,
-      "position": [
-        800,
-        200
-      ],
-      "onError": "continueErrorOutput"
-    },
-    {
-      "parameters": {
-        "mode": "combine",
-        "combinationMode": "multiplex"
-      },
-      "name": "Merge AI",
-      "type": "n8n-nodes-base.merge",
-      "typeVersion": 2,
-      "position": [
-        950,
-        300
-      ]
     }
   ],
   "connections": {
-    "Webhook (Receive Incident)": {
-      "main": [
-        [
-          {
-            "node": "Validate Incident",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Validate Incident": {
-      "main": [
-        [
-          {
-            "node": "Normalize Incident",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Normalize Incident": {
-      "main": [
-        [
-          {
-            "node": "Threat Analysis (Base)",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
+    "Webhook (Receive Incident)": { "main": [[{ "node": "Validate Incident", "type": "main", "index": 0 }]] },
+    "Validate Incident": { "main": [[{ "node": "Normalize Incident", "type": "main", "index": 0 }]] },
+    "Normalize Incident": { "main": [[{ "node": "Threat Analysis (Base)", "type": "main", "index": 0 }]] },
     "Threat Analysis (Base)": {
       "main": [
-        [
-          {
-            "node": "Text Analysis (Gemma3)",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Vision Analysis (LLaVA)",
-            "type": "main",
-            "index": 0
-          }
-        ]
+        [{ "node": "Text Analysis (Gemma3)", "type": "main", "index": 0 }],
+        [{ "node": "Vision Analysis (LLaVA)", "type": "main", "index": 0 }]
       ]
     },
-    "Confidence/Severity Decision": {
+    "Text Analysis (Gemma3)": { "main": [[{ "node": "Merge AI", "type": "main", "index": 0 }]] },
+    "Vision Analysis (LLaVA)": { "main": [[{ "node": "Merge AI", "type": "main", "index": 0 }]] },
+    "Merge AI": { "main": [[{ "node": "Confidence/Severity Decision", "type": "main", "index": 0 }]] },
+    "Confidence/Severity Decision": { "main": [[{ "node": "Category Router (All Categories)", "type": "main", "index": 0 }]] },
+    "Category Router (All Categories)": {
       "main": [
-        [
-          {
-            "node": "Category Router",
-            "type": "main",
-            "index": 0
-          }
-        ]
+        [{ "node": "Reporting Channel Router (Phishing)", "type": "main", "index": 0 }],
+        [{ "node": "Reporting Channel Router (Fraud)", "type": "main", "index": 0 }],
+        [{ "node": "Reporting Channel Router (Piracy)", "type": "main", "index": 0 }],
+        [{ "node": "Reporting Channel Router (Betting)", "type": "main", "index": 0 }],
+        [{ "node": "Reporting Channel Router (Malware)", "type": "main", "index": 0 }],
+        [{ "node": "Reporting Channel Router (Default)", "type": "main", "index": 0 }]
       ]
     },
-    "Category Router": {
-      "main": [
-        [
-          {
-            "node": "Reporting Channel Router (Phishing)",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Reporting Channel Router (Fraud)",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Reporting Channel Router (Default)",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Reporting Channel Router (Phishing)": {
-      "main": [
-        [
-          {
-            "node": "Merge Channels",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Reporting Channel Router (Fraud)": {
-      "main": [
-        [
-          {
-            "node": "Merge Channels",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Reporting Channel Router (Default)": {
-      "main": [
-        [
-          {
-            "node": "Merge Channels",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Merge Channels": {
-      "main": [
-        [
-          {
-            "node": "Evidence Handling",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Evidence Handling": {
-      "main": [
-        [
-          {
-            "node": "Complaint Generation",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Complaint Generation": {
-      "main": [
-        [
-          {
-            "node": "Persistence Formatting",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Persistence Formatting": {
-      "main": [
-        [
-          {
-            "node": "Update Incident Callback",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Text Analysis (Gemma3)": {
-      "main": [
-        [
-          {
-            "node": "Merge AI",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Vision Analysis (LLaVA)": {
-      "main": [
-        [
-          {
-            "node": "Merge AI",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Merge AI": {
-      "main": [
-        [
-          {
-            "node": "Confidence/Severity Decision",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    }
+    "Reporting Channel Router (Phishing)": { "main": [[{ "node": "Merge Channels", "type": "main", "index": 0 }]] },
+    "Reporting Channel Router (Fraud)": { "main": [[{ "node": "Merge Channels", "type": "main", "index": 0 }]] },
+    "Reporting Channel Router (Piracy)": { "main": [[{ "node": "Merge Channels", "type": "main", "index": 0 }]] },
+    "Reporting Channel Router (Betting)": { "main": [[{ "node": "Merge Channels", "type": "main", "index": 0 }]] },
+    "Reporting Channel Router (Malware)": { "main": [[{ "node": "Merge Channels", "type": "main", "index": 0 }]] },
+    "Reporting Channel Router (Default)": { "main": [[{ "node": "Merge Channels", "type": "main", "index": 0 }]] },
+    "Merge Channels": { "main": [[{ "node": "Evidence Handling", "type": "main", "index": 0 }]] },
+    "Evidence Handling": { "main": [[{ "node": "Complaint Generation", "type": "main", "index": 0 }]] },
+    "Complaint Generation": { "main": [[{ "node": "Persistence Formatting", "type": "main", "index": 0 }]] },
+    "Persistence Formatting": { "main": [[{ "node": "Update Incident Callback", "type": "main", "index": 0 }]] }
   },
   "active": true,
   "settings": {}

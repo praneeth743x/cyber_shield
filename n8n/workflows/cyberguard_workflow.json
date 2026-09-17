@@ -104,55 +104,37 @@
     },
     {
       "parameters": {
+        "dataType": "string",
+        "value1": "={{$json.decision.finalCategory}}",
         "rules": {
           "rules": [
             {
-              "output": 0,
-              "conditions": {
-                "string": [
-                  { "value1": "={{$json.decision.finalCategory}}", "operation": "contains", "value2": "PHISHING" }
-                ]
-              }
+              "operation": "contains",
+              "value2": "PHISHING"
             },
             {
-              "output": 1,
-              "conditions": {
-                "string": [
-                  { "value1": "={{$json.decision.finalCategory}}", "operation": "contains", "value2": "FRAUD" }
-                ]
-              }
+              "operation": "contains",
+              "value2": "FRAUD"
             },
             {
-              "output": 2,
-              "conditions": {
-                "string": [
-                  { "value1": "={{$json.decision.finalCategory}}", "operation": "contains", "value2": "PIRACY" }
-                ]
-              }
+              "operation": "contains",
+              "value2": "PIRACY"
             },
             {
-              "output": 3,
-              "conditions": {
-                "string": [
-                  { "value1": "={{$json.decision.finalCategory}}", "operation": "contains", "value2": "BETTING" }
-                ]
-              }
+              "operation": "contains",
+              "value2": "BETTING"
             },
             {
-              "output": 4,
-              "conditions": {
-                "string": [
-                  { "value1": "={{$json.decision.finalCategory}}", "operation": "contains", "value2": "MALWARE" }
-                ]
-              }
+              "operation": "contains",
+              "value2": "MALWARE"
             }
           ]
         },
-        "fallbackOutput": 5
+        "fallbackOutput": "extra"
       },
       "name": "Category Router (All Categories)",
       "type": "n8n-nodes-base.switch",
-      "typeVersion": 1,
+      "typeVersion": 3,
       "position": [1300, 300]
     },
     {
@@ -249,9 +231,8 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://localhost:3000/api/incidents/callback",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "url": "https://cyber-shield-web-seven.vercel.app/api/incidents/callback",
+        "authentication": "none",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.callbackPayload) }}",
@@ -260,13 +241,7 @@
       "name": "Update Incident Callback",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 3,
-      "position": [2650, 350],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "AdwwgLoqAnuqqBXl",
-          "name": "Header Auth account"
-        }
-      }
+      "position": [2650, 350]
     }
   ],
   "connections": {

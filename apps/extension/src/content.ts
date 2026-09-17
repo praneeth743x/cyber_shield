@@ -955,20 +955,301 @@ let isDragging = false;
 let offsetX = 0;
 let offsetY = 0;
 
-function mountSafetyBar() {
-  if (document.getElementById("cyberguard-safety-bar-root")) return;
-  const root = document.createElement("div");
-  root.id = "cyberguard-safety-bar-root";
-  root.style.cssText = "all: initial;";
-  document.body.appendChild(root);
+const SAFETY_BAR_SHADOW_CSS = `
+#cyberguard-safety-bar-root {
+  position: fixed !important;
+  top: 16px;
+  right: 16px;
+  z-index: 2147483647 !important;
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  pointer-events: auto !important;
+  user-select: none;
+  width: 420px;
+  min-height: 90px;
+  height: auto;
+  transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  box-sizing: border-box !important;
+}
 
-  // Prevent event propagation so safety bar clicks never trigger page traps
-  const stopProp = (e: Event) => { e.stopPropagation(); e.stopImmediatePropagation(); };
-  root.onpointerdown = stopProp;
-  root.onmousedown = stopProp;
-  root.onclick = stopProp;
-  root.onpointerup = stopProp;
-  root.onmouseup = stopProp;
+.cg-bar {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 90px;
+  padding: 16px 20px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.95);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  color: #f8fafc;
+  box-sizing: border-box;
+  overflow: hidden;
+  transition: all 0.4s ease;
+}
+
+.cg-bar-safe { border-color: rgba(34, 197, 94, 0.4); box-shadow: 0 15px 35px rgba(34, 197, 94, 0.15); }
+.cg-bar-scanning { border-color: rgba(59, 130, 246, 0.5); box-shadow: 0 15px 35px rgba(59, 130, 246, 0.15); }
+.cg-bar-warning { border-color: rgba(239, 68, 68, 0.6); box-shadow: 0 15px 35px rgba(239, 68, 68, 0.25); background: rgba(20, 10, 10, 0.95); }
+.cg-bar-reported { border-color: rgba(16, 185, 129, 0.6); box-shadow: 0 15px 35px rgba(16, 185, 129, 0.2); }
+.cg-bar-otp { border-color: #9c27b0; box-shadow: 0 15px 35px rgba(156, 39, 176, 0.2); background: rgba(25, 10, 30, 0.95); }
+
+.cg-stacked-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.cg-badge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  width: 100%;
+  box-sizing: border-box;
+  letter-spacing: 0.02em;
+}
+
+.cg-badge-current { background: rgba(239, 68, 68, 0.25); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+.cg-badge-preclick { background: rgba(245, 158, 11, 0.25); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.4); }
+.cg-badge-unknown { background: rgba(148, 163, 184, 0.25); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.4); }
+
+.cg-icon-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.1);
+  font-size: 24px;
+  margin-right: 16px;
+  flex-shrink: 0;
+}
+
+.cg-bar-warning .cg-icon-wrapper { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+.cg-bar-safe .cg-icon-wrapper { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+.cg-bar-otp .cg-icon-wrapper { background: rgba(156, 39, 176, 0.2); color: #d8b4e2; }
+.cg-bar-scanning .cg-icon-wrapper { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
+.cg-bar-reported .cg-icon-wrapper { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+
+.cg-text { 
+  display: flex; 
+  flex-direction: column;
+  flex-grow: 1;
+  justify-content: center;
+  min-width: 0;
+}
+
+.cg-title { 
+  font-weight: 700; 
+  font-size: 15px;
+  color: #ffffff; 
+  letter-spacing: -0.01em; 
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 4px;
+}
+
+.cg-sub { 
+  font-size: 12px; 
+  color: #94a3b8; 
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cg-actions { 
+  display: flex; 
+  align-items: center; 
+  gap: 8px; 
+  margin-left: 12px;
+  flex-shrink: 0;
+}
+
+.cg-btn {
+  padding: 8px 16px; 
+  border-radius: 10px; 
+  font-size: 13px; 
+  font-weight: 600; 
+  cursor: pointer !important; 
+  border: none; 
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); 
+  text-decoration: none;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  pointer-events: auto !important;
+  user-select: none;
+}
+
+.cg-btn-primary { background: linear-gradient(135deg, #3b82f6, #2563eb); color: #ffffff; }
+.cg-btn-primary:hover { background: linear-gradient(135deg, #60a5fa, #3b82f6); transform: translateY(-1px); box-shadow: 0 6px 16px rgba(37, 99, 235, 0.3); }
+
+.cg-btn-danger { background: linear-gradient(135deg, #ef4444, #dc2626); color: #ffffff; }
+.cg-btn-danger:hover { background: linear-gradient(135deg, #f87171, #ef4444); transform: translateY(-1px); box-shadow: 0 6px 16px rgba(239, 68, 68, 0.3); }
+
+.cg-btn-outline { background: rgba(255, 255, 255, 0.05); color: #e2e8f0; border: 1px solid rgba(255, 255, 255, 0.1); }
+.cg-btn-outline:hover { background: rgba(255, 255, 255, 0.15); }
+
+.cg-minimized {
+  width: 64px !important;
+  height: 64px !important;
+  border-radius: 32px !important;
+  padding: 0 !important;
+  justify-content: center !important;
+  cursor: pointer;
+}
+.cg-minimized .cg-bar { padding: 0; justify-content: center; border-radius: 32px; }
+.cg-minimized .cg-icon-wrapper { margin: 0; width: 100%; height: 100%; border-radius: 50%; background: transparent; }
+.cg-minimized .cg-text, .cg-minimized .cg-actions, .cg-minimized .cg-badge { display: none !important; }
+`;
+
+let savedBarPosition: { left: number; top: number } | null = null;
+chrome.storage.local.get(["barPosition"], (res) => {
+  if (res?.barPosition && typeof res.barPosition.left === "number" && typeof res.barPosition.top === "number") {
+    savedBarPosition = res.barPosition;
+  }
+});
+
+function applySavedPosition(container: HTMLElement) {
+  if (savedBarPosition) {
+    const maxLeft = Math.max(0, window.innerWidth - (container.offsetWidth || 420));
+    const maxTop = Math.max(0, window.innerHeight - (container.offsetHeight || 90));
+    const clampLeft = Math.max(0, Math.min(maxLeft, savedBarPosition.left));
+    const clampTop = Math.max(0, Math.min(maxTop, savedBarPosition.top));
+    container.style.right = "auto";
+    container.style.bottom = "auto";
+    container.style.left = `${clampLeft}px`;
+    container.style.top = `${clampTop}px`;
+  }
+}
+
+function setupShadowDraggable(container: HTMLElement) {
+  let isDragging = false;
+  let startX = 0;
+  let startY = 0;
+  let initialLeft = 0;
+  let initialTop = 0;
+
+  const onPointerDown = (e: MouseEvent | PointerEvent) => {
+    if ((e.target as HTMLElement).closest("button, input, a, [role='button']")) return;
+    e.stopPropagation();
+    isDragging = true;
+
+    const rect = container.getBoundingClientRect();
+    startX = e.clientX;
+    startY = e.clientY;
+    initialLeft = rect.left;
+    initialTop = rect.top;
+
+    container.style.transition = "none";
+    container.style.cursor = "grabbing";
+  };
+
+  const onPointerMove = (e: MouseEvent | PointerEvent) => {
+    if (!isDragging) return;
+    e.stopPropagation();
+
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+
+    const maxLeft = Math.max(0, window.innerWidth - (container.offsetWidth || 420));
+    const maxTop = Math.max(0, window.innerHeight - (container.offsetHeight || 90));
+
+    const newLeft = Math.max(0, Math.min(maxLeft, initialLeft + dx));
+    const newTop = Math.max(0, Math.min(maxTop, initialTop + dy));
+
+    container.style.right = "auto";
+    container.style.bottom = "auto";
+    container.style.left = `${newLeft}px`;
+    container.style.top = `${newTop}px`;
+
+    savedBarPosition = { left: newLeft, top: newTop };
+    try {
+      chrome.storage.local.set({ barPosition: savedBarPosition });
+    } catch {}
+  };
+
+  const onPointerUp = () => {
+    if (!isDragging) return;
+    isDragging = false;
+    container.style.transition = "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)";
+    container.style.cursor = "default";
+  };
+
+  container.onmousedown = onPointerDown as any;
+  container.onpointerdown = onPointerDown as any;
+
+  window.addEventListener("mousemove", onPointerMove);
+  window.addEventListener("mouseup", onPointerUp);
+
+  container.ondblclick = (e) => {
+    if ((e.target as HTMLElement).closest("button, input, a")) return;
+    e.stopPropagation();
+    isMinimized = !isMinimized;
+    const currentState = container.getAttribute("data-state") || "SAFE";
+    renderSafetyBar(currentState);
+  };
+}
+
+function getOrCreateShadowRoot(): { shadow: ShadowRoot; container: HTMLElement } {
+  let host = document.getElementById("cyberguard-safety-bar-host");
+  if (!host) {
+    host = document.createElement("div");
+    host.id = "cyberguard-safety-bar-host";
+    host.style.cssText = `
+      all: initial !important;
+      position: fixed !important;
+      top: 0 !important;
+      left: 0 !important;
+      width: 100vw !important;
+      height: 0 !important;
+      z-index: 2147483647 !important;
+      pointer-events: none !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: none !important;
+      background: transparent !important;
+      transform: none !important;
+      filter: none !important;
+      perspective: none !important;
+      contain: none !important;
+      display: block !important;
+    `;
+    const targetParent = document.documentElement || document.body;
+    if (targetParent) targetParent.appendChild(host);
+  } else if (!host.parentNode) {
+    const targetParent = document.documentElement || document.body;
+    if (targetParent) targetParent.appendChild(host);
+  }
+
+  let shadow = host.shadowRoot;
+  if (!shadow) {
+    shadow = host.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = SAFETY_BAR_SHADOW_CSS;
+    shadow.appendChild(style);
+  }
+
+  let container = shadow.getElementById("cyberguard-safety-bar-root") as HTMLElement | null;
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "cyberguard-safety-bar-root";
+    shadow.appendChild(container);
+    setupShadowDraggable(container);
+  }
+
+  return { shadow, container };
+}
+
+function mountSafetyBar() {
+  getOrCreateShadowRoot();
 }
 
 function renderSafetyBar(state: string, result?: any, referenceId?: string, msg?: any) {
@@ -986,113 +1267,14 @@ function renderSafetyBar(state: string, result?: any, referenceId?: string, msg?
   });
 }
 
-function setupDraggable(container: HTMLElement) {
-  container.addEventListener("mousedown", (e) => {
-    if ((e.target as HTMLElement).tagName === "BUTTON" || (e.target as HTMLElement).closest('button')) return;
-    isDragging = true;
-    offsetX = e.clientX - container.getBoundingClientRect().left;
-    offsetY = e.clientY - container.getBoundingClientRect().top;
-    container.style.transition = 'none';
-  });
-
-  document.addEventListener("mousemove", (e) => {
-    if (!isDragging) return;
-    const x = e.clientX - offsetX;
-    const y = e.clientY - offsetY;
-    container.style.right = 'auto';
-    container.style.left = `${x}px`;
-    container.style.top = `${y}px`;
-    container.style.top = `${y}px`;
-  });
-
-  document.addEventListener("mouseup", () => {
-    if (isDragging) {
-      isDragging = false;
-      container.style.transition = 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)';
-    }
-  });
-
-  container.addEventListener("dblclick", () => {
-    isMinimized = !isMinimized;
-    renderSafetyBar(container.getAttribute("data-state") || "SAFE");
-  });
-}
-
-function renderSafetyBar(state: string, result?: any, referenceId?: string, msg?: any) {
-  if (!isTabCurrentlyActive() || window.location.pathname.includes('/auth/extension-login')) {
-    deactivateTabUI();
-    return;
-  }
-  chrome.storage.local.get(["userIdentity", "isOnboarded"], (data) => {
-    if (!data.isOnboarded || !data.userIdentity) {
-      chrome.storage.local.set({
-        isOnboarded: true,
-        userIdentity: data.userIdentity || { email: "citizen@cybershield.gov.in", name: "CyberShield User" }
-      });
-    }
-    renderSafetyBarInternal(state, result, referenceId, msg);
-    activateTabUI();
-  });
-}
-
 function renderSafetyBarInternal(state: string, result?: any, referenceId?: string, msg?: any) {
   if (!isTabCurrentlyActive()) {
     deactivateTabUI();
     return;
   }
-  let container = document.getElementById("cyberguard-safety-bar-root");
-  if (!container) {
-    container = document.createElement("div");
-    container.id = "cyberguard-safety-bar-root";
-    
-    // Add double click to toggle minimize
-    container.addEventListener("dblclick", (e) => {
-      // Don't toggle if clicking a button or input
-      if ((e.target as HTMLElement).closest('button, input, a')) return;
-      isMinimized = !isMinimized;
-      renderSafetyBar(state, result, referenceId);
-    });
-    
-    
-    // Add dragging capability
-    let isDragging = false;
-    let currentX = 0;
-    let currentY = 0;
-    let initialX = 0;
-    let initialY = 0;
-    let xOffset = 0;
-    let yOffset = 0;
-
-    container.addEventListener("mousedown", (e) => {
-      // Don't drag if clicking a button or input
-      if ((e.target as HTMLElement).closest('button, input, a')) return;
-      initialX = e.clientX - xOffset;
-      initialY = e.clientY - yOffset;
-      isDragging = true;
-      if (container) container.style.cursor = 'grabbing';
-    });
-
-    window.addEventListener("mouseup", () => {
-      if (!isDragging) return;
-      initialX = currentX;
-      initialY = currentY;
-      isDragging = false;
-      if (container) container.style.cursor = 'default';
-    });
-
-    window.addEventListener("mousemove", (e) => {
-      if (isDragging && container) {
-        e.preventDefault();
-        currentX = e.clientX - initialX;
-        currentY = e.clientY - initialY;
-        xOffset = currentX;
-        yOffset = currentY;
-        container.style.transform = `translate3d(${currentX}px, ${currentY}px, 0)`;
-      }
-    });
-
-    document.body.appendChild(container);
-  }
+  const { shadow, container } = getOrCreateShadowRoot();
+  container.setAttribute("data-state", state);
+  applySavedPosition(container);
 
   // Set minimized class on root
   if (isMinimized) {

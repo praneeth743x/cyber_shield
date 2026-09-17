@@ -36,22 +36,41 @@ export async function POST(req: NextRequest) {
       return "ONLINE_SCAM";
     }
 
-    // Find active portals for this category or all portals if none specifically mapped
-    const activePortals = await prisma.reportingPortal.findMany({
+    const targetPrismaCategory = toPrismaCategory(selectedCategory);
+
+    // 1. Find active portals configured for this specific category
+    let activePortals = await prisma.reportingPortal.findMany({
       where: { 
-        isActive: true
+        isActive: true,
+        supportedCategories: {
+          has: targetPrismaCategory
+        }
       }
     });
 
-    let recipientEmails = ["praneeth743x@gmail.com"];
+    // 2. Fall back to all active portals if no specific portal is assigned to this category
+    if (activePortals.length === 0) {
+      activePortals = await prisma.reportingPortal.findMany({
+        where: { isActive: true }
+      });
+    }
+
+    // 3. Extract official emails from matching active portals
+    let recipientEmails: string[] = [];
     for (const portal of activePortals) {
-      if (portal.contactEmail) {
-        recipientEmails.push(portal.contactEmail);
+      if (portal.contactEmail && portal.contactEmail.trim().length > 0) {
+        recipientEmails.push(portal.contactEmail.trim());
       }
     }
     
     // Deduplicate emails
     recipientEmails = [...new Set(recipientEmails)];
+
+    // 4. Fall back to default admin email ONLY if no active portal email exists
+    if (recipientEmails.length === 0) {
+      const fallbackEmail = process.env.DEFAULT_REPORT_RECIPIENT || "praneeth743x@gmail.com";
+      recipientEmails = [fallbackEmail];
+    }
 
     const effectiveSender = process.env.GMAIL_USER || "cybershield.detection@gmail.com";
     const appPassword = (process.env.GMAIL_APP_PASSWORD || "hobhxsbbfaawhzsg").replace(/\s+/g, "");
@@ -462,8 +481,8 @@ Verification Date/Time: ${new Date().toISOString()}
 
     const mailOptions = {
       from: `"${userProfile?.fullName || 'Citizen Complaint'}" <${effectiveSender}>`,
-      replyTo: userEmail || "praneeth743x@gmail.com",
-      to: recipientEmails.length > 0 ? recipientEmails.join(", ") : "praneeth743x@gmail.com",
+      replyTo: userEmail || effectiveSender,
+      to: recipientEmails.join(", "),
       subject: emailSubject,
       html: emailBodyHtml,
       attachments: attachments.map((a) => ({
@@ -505,7 +524,7 @@ Verification Date/Time: ${new Date().toISOString()}
       success: true,
       message: "Official Incident Report and attached evidence automatically dispatched via Gmail.",
       messageId: sendInfo.messageId,
-      deliveryDetails: `Delivered via automated Gmail SMTP to praneeth743x@gmail.com (Message ID: ${sendInfo.messageId})`,
+      deliveryDetails: `Delivered via automated Gmail SMTP to ${recipientEmails.join(", ")} (Message ID: ${sendInfo.messageId})`,
       recipients: recipientEmails,
       incidentId: incidentId || "INC-" + Date.now(),
       attachments: attachments.map((a) => a.filename)

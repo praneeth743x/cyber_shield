@@ -21,6 +21,9 @@ export default function AdminDashboardClient({
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [newPortalName, setNewPortalName] = useState("");
   const [newPortalEmail, setNewPortalEmail] = useState("");
+  const [selectedPortalCategories, setSelectedPortalCategories] = useState<string[]>([
+    "PHISHING", "MALWARE", "FINANCIAL_FRAUD", "BETTING_GAMBLING", "INAPPROPRIATE_CONTENT", "UNAUTHORIZED_REDIRECT", "ONLINE_SCAM"
+  ]);
   
   // Search & Evidence Modal state
   const [searchQuery, setSearchQuery] = useState("");
@@ -86,7 +89,14 @@ export default function AdminDashboardClient({
     try {
       const { data } = await supabaseBrowser().auth.getSession();
       if (data.session) {
-        await addPortal(data.session.access_token, newPortalName, "https://" + newPortalName.toLowerCase().replace(/ /g, "") + ".gov", newPortalEmail, "EMAIL", ["PHISHING", "MALWARE", "ILLEGAL_BETTING"]);
+        await addPortal(
+          data.session.access_token, 
+          newPortalName, 
+          "https://" + newPortalName.toLowerCase().replace(/ /g, "") + ".gov", 
+          newPortalEmail, 
+          "EMAIL", 
+          selectedPortalCategories.length > 0 ? selectedPortalCategories : ["PHISHING", "MALWARE", "BETTING_GAMBLING"]
+        );
         window.location.reload();
       }
     } catch(e) { console.error(e) }
@@ -97,7 +107,18 @@ export default function AdminDashboardClient({
     if (activeTab === "HIGH_RISK" && (inc.severity !== "HIGH" && inc.severity !== "CRITICAL")) return false;
     if (activeTab === "REPORTED" && inc.status !== "REPORTED") return false;
 
-    if (selectedCategoryFilter !== "ALL" && inc.category !== selectedCategoryFilter) return false;
+    if (selectedCategoryFilter !== "ALL") {
+      const incCatUpper = (inc.category || "").toUpperCase();
+      const filterUpper = selectedCategoryFilter.toUpperCase();
+      const matches = incCatUpper === filterUpper || 
+        (filterUpper === "BETTING_GAMBLING" && (incCatUpper.includes("BETTING") || incCatUpper.includes("GAMBLING"))) ||
+        (filterUpper === "PHISHING" && incCatUpper.includes("PHISH")) ||
+        (filterUpper === "MALWARE" && incCatUpper.includes("MALWARE")) ||
+        (filterUpper === "FINANCIAL_FRAUD" && (incCatUpper.includes("FRAUD") || incCatUpper.includes("FINANCIAL"))) ||
+        (filterUpper === "INAPPROPRIATE_CONTENT" && (incCatUpper.includes("INAPPROPRIATE") || incCatUpper.includes("ADULT"))) ||
+        (filterUpper === "UNAUTHORIZED_REDIRECT" && incCatUpper.includes("REDIRECT"));
+      if (!matches) return false;
+    }
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -237,19 +258,54 @@ export default function AdminDashboardClient({
 
           <div style={{ background: "rgba(0,0,0,0.2)", padding: "24px", borderRadius: "12px", border: "1px dashed rgba(255,255,255,0.1)" }}>
             <h3 style={{ fontSize: "16px", fontWeight: "600", marginBottom: "16px", color: "#e2e8f0" }}>Register New Agency Portal</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "16px", alignItems: "end" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginBottom: "16px" }}>
               <div>
                 <label style={{ display: "block", fontSize: "12px", color: "#94a3b8", marginBottom: "8px" }}>Agency Name</label>
-                <input value={newPortalName} onChange={e => setNewPortalName(e.target.value)} style={{ width: "100%", background: "#0f172a", border: "1px solid rgba(255,255,255,0.1)", padding: "12px", borderRadius: "8px", color: "#fff" }} placeholder="e.g. Cyber Crime Unit" />
+                <input value={newPortalName} onChange={e => setNewPortalName(e.target.value)} style={{ width: "100%", background: "#0f172a", border: "1px solid rgba(255,255,255,0.1)", padding: "12px", borderRadius: "8px", color: "#fff" }} placeholder="e.g. Telangana Cyber Security Bureau" />
               </div>
               <div>
-                <label style={{ display: "block", fontSize: "12px", color: "#94a3b8", marginBottom: "8px" }}>Official Email</label>
-                <input value={newPortalEmail} onChange={e => setNewPortalEmail(e.target.value)} style={{ width: "100%", background: "#0f172a", border: "1px solid rgba(255,255,255,0.1)", padding: "12px", borderRadius: "8px", color: "#fff" }} placeholder="e.g. report@police.gov" />
-              </div>
-              <div>
-                <button onClick={handleAddPortal} style={{ width: "100%", background: "#3b82f6", color: "#fff", border: "none", padding: "12px", borderRadius: "8px", fontWeight: "600", cursor: "pointer" }}>Add Portal</button>
+                <label style={{ display: "block", fontSize: "12px", color: "#94a3b8", marginBottom: "8px" }}>Official Contact Email</label>
+                <input value={newPortalEmail} onChange={e => setNewPortalEmail(e.target.value)} style={{ width: "100%", background: "#0f172a", border: "1px solid rgba(255,255,255,0.1)", padding: "12px", borderRadius: "8px", color: "#fff" }} placeholder="e.g. cybercrime-tcsb@gov.in" />
               </div>
             </div>
+
+            <div style={{ marginBottom: "16px" }}>
+              <label style={{ display: "block", fontSize: "12px", color: "#94a3b8", marginBottom: "8px" }}>Supported Threat Categories for Routing:</label>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                {[
+                  { id: "PHISHING", label: "🎣 Phishing" },
+                  { id: "MALWARE", label: "🦠 Malware / Trojans" },
+                  { id: "FINANCIAL_FRAUD", label: "💳 Financial Fraud" },
+                  { id: "BETTING_GAMBLING", label: "🎲 Illegal Betting" },
+                  { id: "INAPPROPRIATE_CONTENT", label: "🔞 Adult Content" },
+                  { id: "UNAUTHORIZED_REDIRECT", label: "🔄 Pre-Click Redirects" },
+                  { id: "ONLINE_SCAM", label: "🚨 Online Scams" }
+                ].map((catItem) => {
+                  const isChecked = selectedPortalCategories.includes(catItem.id);
+                  return (
+                    <label key={catItem.id} style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", background: isChecked ? "rgba(59, 130, 246, 0.2)" : "rgba(255, 255, 255, 0.05)", border: isChecked ? "1px solid #3b82f6" : "1px solid rgba(255,255,255,0.1)", padding: "6px 12px", borderRadius: "6px", cursor: "pointer", color: isChecked ? "#60a5fa" : "#94a3b8" }}>
+                      <input 
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedPortalCategories([...selectedPortalCategories, catItem.id]);
+                          } else {
+                            setSelectedPortalCategories(selectedPortalCategories.filter(c => c !== catItem.id));
+                          }
+                        }}
+                        style={{ accentColor: "#3b82f6" }}
+                      />
+                      {catItem.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button onClick={handleAddPortal} style={{ width: "100%", background: "#3b82f6", color: "#fff", border: "none", padding: "12px", borderRadius: "8px", fontWeight: "600", cursor: "pointer" }}>
+              Add Agency Reporting Portal
+            </button>
           </div>
         </div>
       ) : (
@@ -279,12 +335,13 @@ export default function AdminDashboardClient({
                     style={{ background: "#0f172a", border: "1px solid rgba(255,255,255,0.1)", color: "#fff", padding: "6px 12px", borderRadius: "6px", fontSize: "12px" }}
                   >
                     <option value="ALL">All Threat Categories</option>
-                    <option value="ILLEGAL_BETTING">Illegal Betting & Gambling</option>
-                    <option value="PHISHING_SCAM">Phishing & Credential Theft</option>
-                    <option value="MALWARE_DISTRIBUTION">Malware & Trojan Installers</option>
+                    <option value="PHISHING">Phishing & Credential Theft</option>
+                    <option value="MALWARE">Malware & Software Threats</option>
+                    <option value="FINANCIAL_FRAUD">Financial & Payment Fraud</option>
+                    <option value="BETTING_GAMBLING">Illegal Betting & Gambling</option>
                     <option value="INAPPROPRIATE_CONTENT">Adult / Explicit Content</option>
-                    <option value="UNAUTHORIZED_REDIRECT">Unauthorized Redirects</option>
-                    <option value="ONLINE_SCAM">Online Prize/Crypto Scam</option>
+                    <option value="UNAUTHORIZED_REDIRECT">Unauthorized Pre-Click Redirects</option>
+                    <option value="ONLINE_SCAM">Online & Crypto Scams</option>
                   </select>
                 </div>
               </div>
@@ -328,9 +385,30 @@ export default function AdminDashboardClient({
                               )}
                             </td>
                             <td style={{ padding: "12px 10px" }}>
-                              <span style={{ padding: "3px 8px", borderRadius: "4px", background: "rgba(59, 130, 246, 0.15)", color: "#3b82f6", fontWeight: "700", fontSize: "10px" }}>
-                                {inc.category}
-                              </span>
+                              {(() => {
+                                const upper = (inc.category || "").toUpperCase();
+                                let label = "🚨 ONLINE SCAM";
+                                let bg = "rgba(59, 130, 246, 0.15)";
+                                let color = "#3b82f6";
+                                if (upper.includes("BETTING") || upper.includes("GAMBLING")) {
+                                  label = "🎲 ILLEGAL BETTING"; bg = "rgba(239, 68, 68, 0.15)"; color = "#ef4444";
+                                } else if (upper.includes("PHISHING")) {
+                                  label = "🎣 PHISHING"; bg = "rgba(248, 113, 113, 0.15)"; color = "#f87171";
+                                } else if (upper.includes("MALWARE")) {
+                                  label = "🦠 MALWARE"; bg = "rgba(168, 85, 247, 0.15)"; color = "#c084fc";
+                                } else if (upper.includes("FRAUD") || upper.includes("FINANCIAL")) {
+                                  label = "💳 FINANCIAL FRAUD"; bg = "rgba(245, 158, 11, 0.15)"; color = "#f59e0b";
+                                } else if (upper.includes("REDIRECT")) {
+                                  label = "🔄 PRE-CLICK REDIRECT"; bg = "rgba(59, 130, 246, 0.15)"; color = "#60a5fa";
+                                } else if (upper.includes("INAPPROPRIATE") || upper.includes("ADULT")) {
+                                  label = "🔞 ADULT CONTENT"; bg = "rgba(236, 72, 153, 0.15)"; color = "#f472b6";
+                                }
+                                return (
+                                  <span style={{ padding: "3px 8px", borderRadius: "4px", background: bg, color: color, fontWeight: "700", fontSize: "10px" }}>
+                                    {label}
+                                  </span>
+                                );
+                              })()}
                             </td>
                             <td style={{ padding: "12px 10px" }}>
                               <span style={{ padding: "3px 8px", borderRadius: "4px", background: inc.severity === "HIGH" || inc.severity === "CRITICAL" ? "rgba(239, 68, 68, 0.2)" : "rgba(245, 158, 11, 0.2)", color: inc.severity === "HIGH" || inc.severity === "CRITICAL" ? "#ef4444" : "#f59e0b", fontWeight: "700", fontSize: "10px" }}>
@@ -411,9 +489,30 @@ export default function AdminDashboardClient({
                     <span style={{ padding: "3px 10px", borderRadius: "4px", background: selectedIncident.severity === "HIGH" || selectedIncident.severity === "CRITICAL" ? "rgba(239, 68, 68, 0.2)" : "rgba(245, 158, 11, 0.2)", color: selectedIncident.severity === "HIGH" || selectedIncident.severity === "CRITICAL" ? "#ef4444" : "#f59e0b", fontWeight: "700", fontSize: "11px" }}>
                       {selectedIncident.severity}
                     </span>
-                    <span style={{ padding: "3px 10px", borderRadius: "4px", background: "rgba(59, 130, 246, 0.2)", color: "#60a5fa", fontWeight: "700", fontSize: "11px" }}>
-                      {selectedIncident.category}
-                    </span>
+                    {(() => {
+                      const upper = (selectedIncident.category || "").toUpperCase();
+                      let label = "🚨 ONLINE SCAM";
+                      let bg = "rgba(59, 130, 246, 0.2)";
+                      let color = "#60a5fa";
+                      if (upper.includes("BETTING") || upper.includes("GAMBLING")) {
+                        label = "🎲 ILLEGAL BETTING"; bg = "rgba(239, 68, 68, 0.2)"; color = "#ef4444";
+                      } else if (upper.includes("PHISHING")) {
+                        label = "🎣 PHISHING"; bg = "rgba(248, 113, 113, 0.2)"; color = "#f87171";
+                      } else if (upper.includes("MALWARE")) {
+                        label = "🦠 MALWARE"; bg = "rgba(168, 85, 247, 0.2)"; color = "#c084fc";
+                      } else if (upper.includes("FRAUD") || upper.includes("FINANCIAL")) {
+                        label = "💳 FINANCIAL FRAUD"; bg = "rgba(245, 158, 11, 0.2)"; color = "#f59e0b";
+                      } else if (upper.includes("REDIRECT")) {
+                        label = "🔄 PRE-CLICK REDIRECT"; bg = "rgba(59, 130, 246, 0.2)"; color = "#60a5fa";
+                      } else if (upper.includes("INAPPROPRIATE") || upper.includes("ADULT")) {
+                        label = "🔞 ADULT CONTENT"; bg = "rgba(236, 72, 153, 0.2)"; color = "#f472b6";
+                      }
+                      return (
+                        <span style={{ padding: "3px 10px", borderRadius: "4px", background: bg, color: color, fontWeight: "700", fontSize: "11px" }}>
+                          {label}
+                        </span>
+                      );
+                    })()}
                     {isDualSite && (
                       <span style={{ padding: "3px 10px", borderRadius: "4px", background: "rgba(245, 158, 11, 0.2)", color: "#f59e0b", fontWeight: "700", fontSize: "11px" }}>
                         🔄 Multi-Hop Redirect Chain

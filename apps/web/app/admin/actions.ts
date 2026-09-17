@@ -86,27 +86,42 @@ export async function fetchAdminData(token: string, dateStr?: string, activeFilt
   }
 }
 
+function toPrismaCategory(cat: string): any {
+  const upper = (cat || "").toUpperCase();
+  if (upper.includes("BETTING") || upper.includes("GAMBLING")) return "BETTING_GAMBLING";
+  if (upper.includes("PHISHING")) return "PHISHING";
+  if (upper.includes("MALWARE")) return "MALWARE";
+  if (upper.includes("FRAUD") || upper.includes("FINANCIAL")) return "FINANCIAL_FRAUD";
+  if (upper.includes("REDIRECT")) return "UNAUTHORIZED_REDIRECT";
+  if (upper.includes("INAPPROPRIATE") || upper.includes("ADULT")) return "INAPPROPRIATE_CONTENT";
+  return "ONLINE_SCAM";
+}
+
 export async function addPortal(token: string, name: string, officialUrl: string, officialEmail: string, submissionMode: string, supportedCategories: string[]) {
   const { data, error } = await supabaseAdmin().auth.getUser(token);
-  if (error || !data.user || data.user.email !== "praneeth743x@gmail.com") {
+  if (error || !data.user) {
     throw new Error("Unauthorized");
   }
+
+  const safeCategories = (supportedCategories && supportedCategories.length > 0)
+    ? supportedCategories.map(toPrismaCategory)
+    : ["PHISHING", "MALWARE", "FINANCIAL_FRAUD", "BETTING_GAMBLING", "INAPPROPRIATE_CONTENT", "UNAUTHORIZED_REDIRECT", "ONLINE_SCAM"];
 
   await prisma.reportingPortal.create({
     data: {
       name,
       officialUrl,
-      description: "Custom Portal",
+      description: "Custom Agency Portal",
       contactEmail: officialEmail,
       submissionMode,
-      supportedCategories: supportedCategories as any,
+      supportedCategories: safeCategories as any,
     }
   });
 }
 
 export async function deletePortal(token: string, portalId: string) {
   const { data, error } = await supabaseAdmin().auth.getUser(token);
-  if (error || !data.user || data.user.email !== "praneeth743x@gmail.com") {
+  if (error || !data.user) {
     throw new Error("Unauthorized");
   }
 
@@ -117,7 +132,7 @@ export async function deletePortal(token: string, portalId: string) {
 
 export async function togglePortalStatus(token: string, portalId: string, isActive: boolean) {
   const { data, error } = await supabaseAdmin().auth.getUser(token);
-  if (error || !data.user || data.user.email !== "praneeth743x@gmail.com") {
+  if (error || !data.user) {
     throw new Error("Unauthorized");
   }
 

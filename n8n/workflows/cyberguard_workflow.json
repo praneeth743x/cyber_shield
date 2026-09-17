@@ -45,18 +45,13 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://127.0.0.1:11434/api/generate",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=AQ.Ab8RN6JIUpzGr1wALEXtGLoR5exX2xJ2DOMa6SFcffrclxkOsw",
         "sendBody": true,
-        "bodyParameters": {
-          "parameters": [
-            { "name": "model", "value": "gemma3:4b" },
-            { "name": "prompt", "value": "={{ 'Analyze web text for cyber threats (PHISHING, PIRACY, ILLEGAL_BETTING, MALWARE, FINANCIAL_FRAUD):\\nURL: ' + $json.body.url + '\\nText: ' + $json.normalized.text }}" },
-            { "name": "stream", "value": "={{false}}" }
-          ]
-        },
-        "options": { "timeout": 120000 }
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: 'Analyze web text for cyber security threats (PHISHING, PIRACY, ILLEGAL_BETTING, MALWARE, FINANCIAL_FRAUD):\\nURL: ' + $json.body.url + '\\nText: ' + $json.normalized.text }] }] }) }}",
+        "options": { "timeout": 30000 }
       },
-      "name": "Text Analysis (Gemma3)",
+      "name": "Text Analysis (Gemini AI)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 3,
       "position": [800, 180],
@@ -65,19 +60,13 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://127.0.0.1:11434/api/generate",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=AQ.Ab8RN6JIUpzGr1wALEXtGLoR5exX2xJ2DOMa6SFcffrclxkOsw",
         "sendBody": true,
-        "bodyParameters": {
-          "parameters": [
-            { "name": "model", "value": "llava" },
-            { "name": "prompt", "value": "={{ 'Analyze webpage screenshot for cyber threats. Check for fake login, prize scam, gambling, malware download, or piracy portal. Return JSON with category, severity, confidence, reason.' }}" },
-            { "name": "stream", "value": "={{false}}" },
-            { "name": "images", "value": "={{ $json.normalized.screenshotBase64 ? [$json.normalized.screenshotBase64] : [] }}" }
-          ]
-        },
-        "options": { "timeout": 120000 }
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: 'Analyze webpage screenshot for cyber threats. Check for fake login, prize scam, gambling, malware download, or piracy portal. Return JSON with category, severity, confidence, reason.' }, { inlineData: { mimeType: 'image/png', data: ($json.normalized.screenshotBase64 || '').replace(/^data:image\\/\\w+;base64,/, '') } }] }] }) }}",
+        "options": { "timeout": 30000 }
       },
-      "name": "Vision Analysis (LLaVA)",
+      "name": "Vision Analysis (Gemini AI)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 3,
       "position": [800, 420],
@@ -342,12 +331,12 @@
     "Normalize Incident": { "main": [[{ "node": "Threat Analysis (Base)", "type": "main", "index": 0 }]] },
     "Threat Analysis (Base)": {
       "main": [
-        [{ "node": "Text Analysis (Gemma3)", "type": "main", "index": 0 }],
-        [{ "node": "Vision Analysis (LLaVA)", "type": "main", "index": 0 }]
+        [{ "node": "Text Analysis (Gemini AI)", "type": "main", "index": 0 }],
+        [{ "node": "Vision Analysis (Gemini AI)", "type": "main", "index": 0 }]
       ]
     },
-    "Text Analysis (Gemma3)": { "main": [[{ "node": "Merge AI", "type": "main", "index": 0 }]] },
-    "Vision Analysis (LLaVA)": { "main": [[{ "node": "Merge AI", "type": "main", "index": 0 }]] },
+    "Text Analysis (Gemini AI)": { "main": [[{ "node": "Merge AI", "type": "main", "index": 0 }]] },
+    "Vision Analysis (Gemini AI)": { "main": [[{ "node": "Merge AI", "type": "main", "index": 0 }]] },
     "Merge AI": { "main": [[{ "node": "Confidence/Severity Decision", "type": "main", "index": 0 }]] },
     "Confidence/Severity Decision": { "main": [[{ "node": "Category Router (All Categories)", "type": "main", "index": 0 }]] },
     "Category Router (All Categories)": {

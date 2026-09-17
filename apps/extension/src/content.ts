@@ -97,6 +97,10 @@ if (curHost.includes("cybercrime.gov.in")) {
   }
 
   function activateTabUI() {
+    if (window.location.pathname.includes('/auth/extension-login')) {
+      deactivateTabUI();
+      return;
+    }
     if (isTabCurrentlyActive() && isTabMonitoringActive) {
       try {
         document.documentElement.setAttribute("data-cybershield-active", "true");
@@ -950,15 +954,12 @@ function setupDraggable(container: HTMLElement) {
 }
 
 function renderSafetyBar(state: string, result?: any, referenceId?: string, msg?: any) {
-  if (!isTabCurrentlyActive()) {
+  if (!isTabCurrentlyActive() || window.location.pathname.includes('/auth/extension-login')) {
     deactivateTabUI();
     return;
   }
-  if (window.location.pathname.includes('/auth/extension-login')) {
-    return;
-  }
   chrome.storage.local.get(["userIdentity", "isOnboarded"], (data) => {
-    if (!data.userIdentity || !data.isOnboarded || !isTabCurrentlyActive()) {
+    if (!data.userIdentity || !data.isOnboarded || !isTabCurrentlyActive() || window.location.pathname.includes('/auth/extension-login')) {
       deactivateTabUI();
       return;
     }

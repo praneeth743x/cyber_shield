@@ -14,7 +14,9 @@
     "declarativeNetRequest"
   ],
   "host_permissions": [
-    "<all_urls>"
+    "<all_urls>",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
   ],
   "oauth2": {
     "client_id": "479547808781-jr9hipqr7l3v63q1q7134pgmh7f9956k.apps.googleusercontent.com",
@@ -34,7 +36,9 @@
   "content_scripts": [
     {
       "matches": [
-        "<all_urls>"
+        "<all_urls>",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
       ],
       "js": [
         "interceptor.js"
@@ -44,7 +48,9 @@
     },
     {
       "matches": [
-        "<all_urls>"
+        "<all_urls>",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
       ],
       "js": [
         "content.js"

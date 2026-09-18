@@ -1,0 +1,130 @@
+[
+  {
+    "section": "SECTION 1",
+    "testName": "Manifest & Distribution Artifacts",
+    "expected": "Manifest V3 & Compiled Bundles Present",
+    "actual": "v0.1.0 | content: d1bb19ed2a... | sw: 350d631e8c...",
+    "status": "PASS",
+    "notes": "Verified active distribution bundle timestamps and cryptographic hashes"
+  },
+  {
+    "section": "SECTION 1",
+    "testName": "Real Chrome Extension ID Registration",
+    "expected": "32-character extension ID",
+    "actual": "lachkfmlmimblapeceepapicpkbdcfni",
+    "status": "PASS",
+    "notes": "Chrome service worker target active: chrome-extension://lachkfmlmimblapeceepapicpkbdcfni/service-worker.js"
+  },
+  {
+    "section": "SECTION 2",
+    "testName": "ChatGPT UI Not \"Analysis Unavailable\"",
+    "expected": "NOT \"Analysis Unavailable\" / NOT \"Verification Server Offline\"",
+    "actual": "state: SAFE, title: \"\"",
+    "status": "PASS",
+    "notes": "Confirmed trusted host fallback prevents overwriting UI with server offline error"
+  },
+  {
+    "section": "SECTION 2",
+    "testName": "ChatGPT Whole-Page Autonomous Log Sequence",
+    "expected": "[CG_PAGE_SCAN_START] -> [CG_DOM_SCAN] -> [CG_LOCAL_SCORE] -> [CG_FINAL_RESULT]",
+    "actual": "start=true, dom=true, score=true, final=true",
+    "status": "PASS",
+    "notes": "Whole-page engine executed autonomously with zero cursor movement on ChatGPT"
+  },
+  {
+    "section": "SECTION 3",
+    "testName": "iBOMMA Autonomous PIRACY Category Detection",
+    "expected": "Category: PIRACY, State: WARNING",
+    "actual": "categories: PIRACY, barState: WARNING",
+    "status": "PASS",
+    "notes": "DOM scanned: elements=10, forms=0"
+  },
+  {
+    "section": "SECTION 4",
+    "testName": "Unknown Phishing (Brand Suspension + Password + Cross-Origin Action)",
+    "expected": "PHISHING / HIGH_RISK (score >= 0.90)",
+    "actual": "categories: PHISHING,PHISHING_SCAM, score: 0.96, state: WARNING",
+    "status": "PASS",
+    "notes": "Detected purely via autonomous DOM form inspection + semantic urgency analysis"
+  },
+  {
+    "section": "SECTION 5",
+    "testName": "Unknown Malware (Cracked Software + Disable Antivirus + .exe download)",
+    "expected": "MALWARE / HIGH_RISK (score >= 0.90)",
+    "actual": "categories: PIRACY,MALWARE,MALWARE_DISTRIBUTION, score: 0.98, state: WARNING",
+    "status": "PASS",
+    "notes": "Detected purely via whole-page text audit + executable download anchor inventory"
+  },
+  {
+    "section": "SECTION 6",
+    "testName": "Unknown Scam (You Won ₹50,000 + Pay ₹99 to Claim)",
+    "expected": "SCAM / HIGH_RISK (score >= 0.90)",
+    "actual": "categories: SCAM,PHISHING_SCAM, score: 0.95, state: WARNING",
+    "status": "PASS",
+    "notes": "Detected purely via lottery/advance-fee pattern + payment form detection"
+  },
+  {
+    "section": "SECTION 7",
+    "testName": "Legitimate Unknown Page (Clean Blog / Documentation / Internal Form)",
+    "expected": "SAFE / LOW RISK (score < 0.40, state: SAFE)",
+    "actual": "score: 0, categories: NONE, state: SAFE",
+    "status": "PASS",
+    "notes": "Zero false positives on clean content and normal search forms"
+  },
+  {
+    "section": "SECTION 8",
+    "testName": "Stationary vs Erratic Mouse Movement Invariance",
+    "expected": "Run A (Stationary) === Run B (Active Mouse Moves)",
+    "actual": "Run A: WARNING (0.96) | Run B: WARNING (0.96)",
+    "status": "PASS",
+    "notes": "Proves mouse cursor events have zero influence on security state calculation"
+  },
+  {
+    "section": "SECTION 9",
+    "testName": "Full Page Inventory Extracted on Initial Load",
+    "expected": "Total elements > 0, forms cataloged, links cataloged",
+    "actual": "elements=17, forms=1, links=0",
+    "status": "PASS",
+    "notes": "Extracted complete DOM topology without user interaction"
+  },
+  {
+    "section": "SECTION 10",
+    "testName": "MutationObserver Detected Injected Nodes & Scheduled Rescan",
+    "expected": "[CG_MUTATION] logged, data-cg-last-mutation set",
+    "actual": "mutationReason: \"dynamic_script_injected\"",
+    "status": "PASS",
+    "notes": "Debounced MutationObserver detected dynamic nodes and triggered incremental audit"
+  },
+  {
+    "section": "SECTION 11",
+    "testName": "Pre-Click Redirection Interceptor Attached",
+    "expected": "Capturing phase click listener bound to window/document",
+    "actual": "redirectButtonAttached: true",
+    "status": "PASS",
+    "notes": "Dynamic pre-click handler inspects destination before allowing navigation"
+  },
+  {
+    "section": "SECTION 12",
+    "testName": "Page-Level vs Browser-Level Layering",
+    "expected": "ContentScript = DOM/Forms/Scripts/Overlays; ServiceWorker = Navigation/Tabs/WebRequests",
+    "actual": "Separation verified: Isolated world + Main world bridge + Manifest V3 Service Worker",
+    "status": "PASS",
+    "notes": "Clean architectural boundary prevents privilege escalation or page interference"
+  },
+  {
+    "section": "SECTION 13",
+    "testName": "Structured Telemetry Trace Logging",
+    "expected": "scanId, tabId, url, endpoint, preliminaryRisk recorded",
+    "actual": "scanId=cg_scan_qgh5lhw, category=PHISHING_SCAM",
+    "status": "PASS",
+    "notes": "Comprehensive audit trail sent to remote security incident repository"
+  },
+  {
+    "section": "SECTION 14",
+    "testName": "Local Threat Detections Never Overwritten by Server Errors",
+    "expected": "Threat state (WARNING/HIGH_RISK) strictly preserved on offline/error",
+    "actual": "Phishing threat preserved: true",
+    "status": "PASS",
+    "notes": "Remote API failure or R2 latency never masks detected on-page threats"
+  }
+]

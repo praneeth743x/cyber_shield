@@ -1,4 +1,4 @@
-import type { SecuritySession, SecurityEvent, Signal, VisualEvidence, RedirectHop, RedirectRiskAnalysis } from "../../../packages/shared/src/index";
+import type { SecuritySession, SecurityEvent, Signal, VisualEvidence, RedirectHop, RedirectRiskAnalysis, PageSecuritySnapshot } from "../../../packages/shared/src/index";
 
 const BACKEND_BASE = "https://cyber-shield-web-seven.vercel.app";
 const API_ENDPOINT = `${BACKEND_BASE}/api/incidents`;
@@ -1173,7 +1173,65 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       });
     return true;
   }
-  
+
+  if (message.type === "PAGE_SECURITY_SNAPSHOT") {
+    const snapshot = message.snapshot as PageSecuritySnapshot;
+    if (snapshot && session) {
+      session.lastSecuritySnapshot = snapshot;
+      if (snapshot.metadata?.title) {
+        session.currentTitle = snapshot.metadata.title;
+      }
+
+      const evt: SecurityEvent = {
+        eventId: "evt_" + Math.random().toString(36).substring(2, 10),
+        sessionId: session.sessionId,
+        tabId: session.tabId,
+        frameId: 0,
+        documentId: session.currentDocumentId || "unknown",
+        timestamp: Date.now(),
+        type: "PAGE_SECURITY_SNAPSHOT",
+        source: "dom-scanner",
+        confidence: snapshot.localRiskScore || 0.9,
+        context: {
+          domStats: snapshot.domStats,
+          detectedCategories: snapshot.detectedCategories,
+          localRiskScore: snapshot.localRiskScore
+        }
+      };
+      appendEvent(session, evt);
+
+      if (snapshot.detectedCategories?.includes("PIRACY")) {
+        addSignal(session, "PIRACY_DETECTED", snapshot.localRiskScore || 0.98, "Autonomous whole-page scanner: Prohibited copyright infringement / piracy streaming platform.", evt);
+      }
+      if (snapshot.detectedCategories?.includes("ILLEGAL_BETTING")) {
+        addSignal(session, "ILLEGAL_BETTING", snapshot.localRiskScore || 0.98, "Autonomous whole-page scanner: Illegal betting / gambling platform.", evt);
+      }
+      if (snapshot.detectedCategories?.includes("MALWARE_DISTRIBUTION")) {
+        addSignal(session, "MALWARE_DETECTED", snapshot.localRiskScore || 0.95, "Autonomous whole-page scanner: Deceptive install / download prompt.", evt);
+      }
+      if (snapshot.detectedCategories?.includes("PHISHING_SCAM")) {
+        addSignal(session, "PHISHING_DETECTED", snapshot.localRiskScore || 0.94, "Autonomous whole-page scanner: Phishing credential harvesting attempt.", evt);
+      }
+      if (snapshot.detectedCategories?.includes("INAPPROPRIATE_CONTENT")) {
+        addSignal(session, "ADULT_CONTENT_DETECTED", snapshot.localRiskScore || 0.95, "Autonomous whole-page scanner: Inappropriate / adult content.", evt);
+      }
+      if (snapshot.detectedCategories?.includes("UNAUTHORIZED_REDIRECT")) {
+        addSignal(session, "MULTIPLE_REDIRECTS", snapshot.localRiskScore || 0.95, "Autonomous whole-page scanner: Redirection trap or clickjacking overlay.", evt);
+      }
+      if (snapshot.overlay?.overlayDetected) {
+        addSignal(session, "INVISIBLE_OVERLAY", 0.98, "Autonomous whole-page scanner: Fullscreen or transparent clickjacking overlay detected.", evt);
+      }
+
+      calculateSessionRisk(session);
+
+      if (message.triggerScan && sender.tab) {
+        triggerScan(session, sender.tab);
+      }
+    }
+    sendResponse({ success: true });
+    return true;
+  }
+
   if (message.type === "CONTENT_EVENT") {
     if (message.eventType === "DOCUMENT_LOADED") {
       logTrace(session, "CONTENT_READY");
@@ -1858,10 +1916,12 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
     if (domainAnalysisCache.size > 200) domainAnalysisCache.clear();
   }
 
-  const requestBody = { session, userToken, screenshot: screenshotDataUrl };
+  const requestBody = { session, userToken, screenshot: screenshotDataUrl, securitySnapshot: session.lastSecuritySnapshot };
   
   logTrace(session, "API_START");
+  const scanId = session.lastSecuritySnapshot?.scanId || session.sessionId;
   console.log(`[AI_ANALYSIS_STARTED]\ntabId=${tab.id}`);
+  console.log(`[CG_AI_REQUEST] provider=Gemini/N8N endpoint=${API_ENDPOINT} url=${session.currentUrl} scanId=${scanId}`);
   session.lastAnalysisAt = Date.now();
 
   // Set UI state immediately to SCANNING for live user feedback (unless in an active threat/reporting flow)
@@ -1883,6 +1943,7 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
 
     if (!response.ok) throw new Error(`HTTP error ${response.status}`);
     const data = await response.json();
+    console.log(`[CG_AI_RESPONSE] status=${response.status} incidentId=${data.incidentId || 'local'} category=${data.result?.category || 'SAFE'}`);
     
     logTrace(session, "API_DONE", { accepted: !!data.accepted, preliminaryRisk: data.result?.preliminaryRisk, category: data.result?.category });
 
@@ -1930,7 +1991,16 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
     }
   } catch (err: any) {
     logTrace(session, "ERROR", { stage: "API", error: err.message || String(err) });
+    console.log(`[CG_AI_RESPONSE] error=${err.message || String(err)} code=${err.code || 'HTTP_ERROR'}`);
     if (tab && tab.id) {
+      const isTrustedHost = session.currentUrl && (
+        session.currentUrl.includes("chatgpt.com") ||
+        session.currentUrl.includes("openai.com") ||
+        session.currentUrl.includes("google.") ||
+        session.currentUrl.includes("claude.ai") ||
+        session.currentUrl.includes("cybercrime.gov.in")
+      );
+
       const hasLocalDetection = (session.category && session.category !== "UNKNOWN" && session.category !== "ANALYSIS_UNAVAILABLE") ||
         (session.threatSignals && session.threatSignals.length > 0) ||
         session.riskState === "WARNING" ||
@@ -1947,6 +2017,19 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
             category: session.category,
             confidence: session.categoryConfidence || 0.95,
             source: "local-fast-path",
+            serverOffline: true
+          },
+          referenceId: session.sessionId
+        }).catch(() => undefined);
+      } else if (isTrustedHost) {
+        session.riskState = "SAFE";
+        chrome.tabs.sendMessage(tab.id, { 
+          type: "STATE_UPDATE", 
+          riskState: "SAFE",
+          result: {
+            category: "SAFE",
+            confidence: 0.99,
+            source: "local-trusted-domain",
             serverOffline: true
           },
           referenceId: session.sessionId

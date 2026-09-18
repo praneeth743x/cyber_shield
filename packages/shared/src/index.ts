@@ -229,6 +229,7 @@ export interface SecuritySession {
   originUrl?: string;
   originDomain?: string;
   redirectLineage?: string;
+  lastSecuritySnapshot?: PageSecuritySnapshot;
 }
 
 export interface StructuredDecision {
@@ -256,10 +257,105 @@ export interface StructuredDecision {
 export const incidentInput = z.object({
   session: z.any(), // Accept the full session object
   screenshot: z.string().optional().nullable(),
-  userToken: z.union([z.string(), z.record(z.any()), z.any()]).optional().nullable()
+  userToken: z.union([z.string(), z.record(z.any()), z.any()]).optional().nullable(),
+  securitySnapshot: z.any().optional().nullable()
 });
 
 export type IncidentInput = z.infer<typeof incidentInput>;
+
+export interface DocumentMetadata {
+  url: string;
+  origin: string;
+  hostname: string;
+  pathname: string;
+  query: string;
+  title: string;
+  canonicalUrl?: string;
+  metaDescription?: string;
+  language?: string;
+  textLength: number;
+}
+
+export interface FormSignal {
+  action: string;
+  method: string;
+  isCrossOrigin: boolean;
+  hasPasswordField: boolean;
+  hasEmailField: boolean;
+  hasOtpField: boolean;
+  hasPaymentField: boolean;
+  hasBankField: boolean;
+  hasWalletField: boolean;
+  inputTypes: string[];
+  hiddenFieldCount: number;
+}
+
+export interface LinkSignal {
+  totalLinks: number;
+  crossOriginCount: number;
+  javascriptUrlCount: number;
+  downloadCount: number;
+  suspiciousRedirectCount: number;
+  mismatchedAnchorCount: number;
+  sampleSuspiciousLinks: string[];
+}
+
+export interface ScriptSignal {
+  totalScripts: number;
+  inlineCount: number;
+  externalCount: number;
+  suspiciousPatterns: string[];
+  externalDomains: string[];
+}
+
+export interface IframeSignal {
+  totalIframes: number;
+  crossOriginCount: number;
+  hiddenCount: number;
+  sources: string[];
+}
+
+export interface OverlaySignal {
+  overlayDetected: boolean;
+  isFullScreen: boolean;
+  isTransparent: boolean;
+  zIndex: number;
+  elementTag?: string;
+}
+
+export interface RuntimeSecuritySignal {
+  type: string;
+  detail: string;
+  targetUrl?: string;
+  timestamp: number;
+}
+
+export interface PageSecuritySnapshot {
+  scanId: string;
+  tabId: number;
+  documentId: string;
+  url: string;
+  timestamp: number;
+  metadata: DocumentMetadata;
+  domStats: {
+    totalElements: number;
+    formsCount: number;
+    inputsCount: number;
+    buttonsCount: number;
+    linksCount: number;
+    scriptsCount: number;
+    iframesCount: number;
+    imagesCount: number;
+  };
+  forms: FormSignal[];
+  links: LinkSignal;
+  scripts: ScriptSignal;
+  iframes: IframeSignal;
+  overlay: OverlaySignal;
+  runtimeSignals: RuntimeSecuritySignal[];
+  localRiskScore: number;
+  detectedCategories: string[];
+}
 
 export interface Signal {
   signalId: string;

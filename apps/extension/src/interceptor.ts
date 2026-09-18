@@ -135,5 +135,80 @@
     };
   } catch {}
 
-  console.log("[CyberShield] Main-world navigation instrumentation active.");
+  // 7. Instrument window.fetch & XMLHttpRequest for network visibility in active tab
+  try {
+    const origFetch = window.fetch;
+    window.fetch = function (input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+      try {
+        const targetUrl = typeof input === "string" ? input : (input instanceof Request ? input.url : String(input));
+        notifyExtension("NETWORK_ACTIVITY", {
+          type: "fetch",
+          url: targetUrl,
+          method: init?.method || "GET"
+        });
+      } catch {}
+      return origFetch.apply(this, arguments as any);
+    };
+  } catch {}
+
+  try {
+    const origXhrOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (method: string, url: string | URL): void {
+      try {
+        notifyExtension("NETWORK_ACTIVITY", {
+          type: "xhr",
+          url: String(url),
+          method
+        });
+      } catch {}
+      return origXhrOpen.apply(this, arguments as any);
+    };
+  } catch {}
+
+  // 8. Instrument document.createElement for dynamic script and iframe injection
+  try {
+    const origCreateElement = document.createElement;
+    document.createElement = function (tagName: string, options?: ElementCreationOptions): HTMLElement {
+      const el = origCreateElement.call(this, tagName, options);
+      const lowerTag = (tagName || "").toLowerCase();
+      if (lowerTag === "script" || lowerTag === "iframe") {
+        notifyExtension("DYNAMIC_ELEMENT_CREATED", {
+          tag: lowerTag
+        });
+      }
+      return el;
+    };
+  } catch {}
+
+  // 9. Instrument console.error and window error events for security diagnostics
+  try {
+    const origConsoleError = console.error;
+    console.error = function (...args: any[]) {
+      try {
+        const errorSummary = args.map(a => (typeof a === "object" ? (a?.message || a?.name || "Error") : String(a))).join(" ").slice(0, 300);
+        if (errorSummary.includes("CSP") || errorSummary.includes("refused") || errorSummary.includes("blocked") || errorSummary.includes("SecurityError") || errorSummary.includes("threat") || errorSummary.includes("redirect")) {
+          notifyExtension("CONSOLE_ERROR", {
+            type: "security_console_error",
+            summary: errorSummary
+          });
+        }
+      } catch {}
+      return origConsoleError.apply(this, args);
+    };
+
+    window.addEventListener("error", (e) => {
+      try {
+        const msg = String(e.message || "");
+        if (msg.includes("Script error") || msg.includes("SecurityError") || msg.includes("blocked")) {
+          notifyExtension("CONSOLE_ERROR", {
+            type: "runtime_error",
+            summary: msg.slice(0, 300),
+            filename: e.filename
+          });
+        }
+      } catch {}
+    }, true);
+  } catch {}
+
+  console.log("[CyberShield] Main-world navigation, network & runtime instrumentation active.");
 })();

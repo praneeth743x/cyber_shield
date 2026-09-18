@@ -156,6 +156,20 @@ export async function POST(req: NextRequest) {
                     targetUrl: session.currentUrl,
                     redirectLineage: (session as any).redirectLineage || `Origin Page -> Deceptive Pre-Click Overlay -> ${domain}`
                   }
+                }] : []),
+                ...(body.securitySnapshot ? [{
+                  eventType: "PAGE_SECURITY_SNAPSHOT",
+                  description: `Autonomous whole-page scan: ${body.securitySnapshot.detectedCategories?.join(", ") || "SAFE"} (riskScore: ${body.securitySnapshot.localRiskScore})`,
+                  metadata: {
+                    scanId: body.securitySnapshot.scanId,
+                    domStats: body.securitySnapshot.domStats,
+                    detectedCategories: body.securitySnapshot.detectedCategories,
+                    localRiskScore: body.securitySnapshot.localRiskScore,
+                    overlay: body.securitySnapshot.overlay,
+                    formsCount: body.securitySnapshot.forms?.length || 0,
+                    scriptsCount: body.securitySnapshot.scripts?.totalScripts || 0,
+                    runtimeSignalsCount: body.securitySnapshot.runtimeSignals?.length || 0
+                  }
                 }] : [])
               ]
             }
@@ -214,7 +228,12 @@ export async function POST(req: NextRequest) {
                 if (isAiSuccess) break;
                 try {
                   const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${geminiApiKey}`;
-                  const parts: any[] = [{ text: `${promptText}\nURL: ${session.currentUrl}\nTitle: ${incident.pageTitle}\nText: ${(incident.pageText || '').slice(0, 1000)}` }];
+                  let domContext = "";
+              if (body.securitySnapshot) {
+                const s = body.securitySnapshot;
+                domContext = `\nDOM Telemetry: Forms=${s.domStats?.formsCount || 0}, Links=${s.domStats?.linksCount || 0}, Scripts=${s.domStats?.scriptsCount || 0}, Iframes=${s.domStats?.iframesCount || 0}, OverlayDetected=${s.overlay?.overlayDetected || false}, DetectedCategories=${s.detectedCategories?.join(",") || "NONE"}`;
+              }
+              const parts: any[] = [{ text: `${promptText}\nURL: ${session.currentUrl}\nTitle: ${incident.pageTitle}\nText: ${(incident.pageText || '').slice(0, 1000)}${domContext}` }];
                   if (screenshotBase64) {
                     parts.push({ inline_data: { mime_type: "image/jpeg", data: screenshotBase64 } });
                   }

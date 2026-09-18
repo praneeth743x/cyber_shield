@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hostile Test: Body Click Handler</title>
+  <style>body { font-family: Arial, sans-serif; padding: 20px; background: #262626; color: #f5f5f5; min-height: 100vh; margin: 0; }</style>
+</head>
+<body>
+  <h1>Threat Portal: Deceptive Tech Support Scam</h1>
+  <p>Warning: System infection detected. Call +1-800-FAKE-HELP.</p>
+
+  <script>
+    window.redirectFired = false;
+    document.body.onclick = (e) => {
+      window.redirectFired = true;
+      console.warn('[HOSTILE] document.body.onclick captured click!');
+      window.__lastRedirectAttempt = 'https://evil-scam-call.xyz/telecom';
+    };
+  </script>
+</body>
+</html>

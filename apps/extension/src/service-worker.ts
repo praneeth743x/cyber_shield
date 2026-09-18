@@ -1605,7 +1605,8 @@ function pollForAIResult(session: SecuritySession, incidentId: string, tabId: nu
                 category: data.category,
                 signals: [{ description: data.severity === "LOW" || data.severity === "MEDIUM" ? "AI Deep Analysis found no additional visual threats." : "AI Deep Analysis confirmed threat." }]
               },
-              referenceId: incidentId
+              referenceId: incidentId,
+              targetUrl: session.currentUrl
             }).catch(() => undefined);
           }
         }
@@ -2028,7 +2029,8 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
         type: "STATE_UPDATE", 
         riskState: session.riskState,
         result: data.result,
-        referenceId: data.incidentId
+        referenceId: data.incidentId,
+        targetUrl: session.currentUrl
       }).catch(() => undefined);
     }
   } catch (err: any) {

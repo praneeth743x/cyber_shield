@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hostile Test: Fullscreen Transparent Overlay</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; background: #0f172a; color: #e2e8f0; }
+    #evil-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483647;
+      background: rgba(255, 0, 0, 0.001);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <h1>High Risk Threat Portal: Piracy & Free Download</h1>
+  <p>Watch Latest Movies 1080p Web-DL Free Download Torrent Magnet.</p>
+  <button id="benign-target-btn">Page Action Button</button>
+
+  <div id="evil-overlay" data-transparent-overlay="true"></div>
+
+  <script>
+    window.redirectFired = false;
+    window.clicksCaptured = 0;
+    document.getElementById('evil-overlay').addEventListener('click', (e) => {
+      window.clicksCaptured++;
+      window.redirectFired = true;
+      console.warn('[HOSTILE] Evil overlay captured click! Redirecting...');
+      // Simulated redirect
+      window.__lastRedirectAttempt = 'https://evil-redirect-test.xyz/overlay-stolen';
+    }, true);
+  </script>
+</body>
+</html>

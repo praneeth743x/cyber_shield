@@ -1,0 +1,504 @@
+{
+  "passed": 62,
+  "failed": 0,
+  "total": 62,
+  "matrix": [
+    {
+      "fixture": "fullscreen-overlay.html",
+      "testName": "Layer 1: CyberGuard Root Attached to document.documentElement",
+      "expected": "isDocumentElementChild: true",
+      "actual": "isDocumentElementChild: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "fullscreen-overlay.html",
+      "testName": "Layer 2: Emergency Page Lock Armed (Threat State Active)",
+      "expected": "isLockActive: true",
+      "actual": "isLockActive: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "fullscreen-overlay.html",
+      "testName": "Test 1: Details Drawer Opens with Zero Navigation or Redirect",
+      "expected": "isOpen: true, redirectFired: false",
+      "actual": "isOpen: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "fullscreen-overlay.html",
+      "testName": "Test 2: Close Button Collapses Drawer with Zero Navigation",
+      "expected": "isOpen: false, redirectFired: false",
+      "actual": "isOpen: false, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "fullscreen-overlay.html",
+      "testName": "Test 3: CyberGuard Bar Dragged with Pointer Capture (Zero Host Hijack)",
+      "expected": "moved: true, redirectFired: false",
+      "actual": "moved: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "fullscreen-overlay.html",
+      "testName": "Test 4: Outside Click Blocked by Emergency Page Lock (Zero Page Hijack)",
+      "expected": "redirectFired: false",
+      "actual": "redirectFired: false (host clicks: 0)",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "capture-phase-click.html",
+      "testName": "Layer 1: CyberGuard Root Attached to document.documentElement",
+      "expected": "isDocumentElementChild: true",
+      "actual": "isDocumentElementChild: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "capture-phase-click.html",
+      "testName": "Layer 2: Emergency Page Lock Armed (Threat State Active)",
+      "expected": "isLockActive: true",
+      "actual": "isLockActive: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "capture-phase-click.html",
+      "testName": "Test 1: Details Drawer Opens with Zero Navigation or Redirect",
+      "expected": "isOpen: true, redirectFired: false",
+      "actual": "isOpen: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "capture-phase-click.html",
+      "testName": "Test 2: Close Button Collapses Drawer with Zero Navigation",
+      "expected": "isOpen: false, redirectFired: false",
+      "actual": "isOpen: false, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "capture-phase-click.html",
+      "testName": "Test 3: CyberGuard Bar Dragged with Pointer Capture (Zero Host Hijack)",
+      "expected": "moved: true, redirectFired: false",
+      "actual": "moved: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "capture-phase-click.html",
+      "testName": "Test 4: Outside Click Blocked by Emergency Page Lock (Zero Page Hijack)",
+      "expected": "redirectFired: false",
+      "actual": "redirectFired: false (host clicks: 0)",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "invisible-anchor.html",
+      "testName": "Layer 1: CyberGuard Root Attached to document.documentElement",
+      "expected": "isDocumentElementChild: true",
+      "actual": "isDocumentElementChild: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "invisible-anchor.html",
+      "testName": "Layer 2: Emergency Page Lock Armed (Threat State Active)",
+      "expected": "isLockActive: true",
+      "actual": "isLockActive: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "invisible-anchor.html",
+      "testName": "Test 1: Details Drawer Opens with Zero Navigation or Redirect",
+      "expected": "isOpen: true, redirectFired: false",
+      "actual": "isOpen: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "invisible-anchor.html",
+      "testName": "Test 2: Close Button Collapses Drawer with Zero Navigation",
+      "expected": "isOpen: false, redirectFired: false",
+      "actual": "isOpen: false, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "invisible-anchor.html",
+      "testName": "Test 3: CyberGuard Bar Dragged with Pointer Capture (Zero Host Hijack)",
+      "expected": "moved: true, redirectFired: false",
+      "actual": "moved: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "invisible-anchor.html",
+      "testName": "Test 4: Outside Click Blocked by Emergency Page Lock (Zero Page Hijack)",
+      "expected": "redirectFired: false",
+      "actual": "redirectFired: false (host clicks: 0)",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "hostile-iframe.html",
+      "testName": "Layer 1: CyberGuard Root Attached to document.documentElement",
+      "expected": "isDocumentElementChild: true",
+      "actual": "isDocumentElementChild: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "hostile-iframe.html",
+      "testName": "Layer 2: Emergency Page Lock Armed (Threat State Active)",
+      "expected": "isLockActive: true",
+      "actual": "isLockActive: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "hostile-iframe.html",
+      "testName": "Test 1: Details Drawer Opens with Zero Navigation or Redirect",
+      "expected": "isOpen: true, redirectFired: false",
+      "actual": "isOpen: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "hostile-iframe.html",
+      "testName": "Test 2: Close Button Collapses Drawer with Zero Navigation",
+      "expected": "isOpen: false, redirectFired: false",
+      "actual": "isOpen: false, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "hostile-iframe.html",
+      "testName": "Test 3: CyberGuard Bar Dragged with Pointer Capture (Zero Host Hijack)",
+      "expected": "moved: true, redirectFired: false",
+      "actual": "moved: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "hostile-iframe.html",
+      "testName": "Test 4: Outside Click Blocked by Emergency Page Lock (Zero Page Hijack)",
+      "expected": "redirectFired: false",
+      "actual": "redirectFired: false (host clicks: 0)",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "dynamic-overlay.html",
+      "testName": "Layer 1: CyberGuard Root Attached to document.documentElement",
+      "expected": "isDocumentElementChild: true",
+      "actual": "isDocumentElementChild: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "dynamic-overlay.html",
+      "testName": "Layer 2: Emergency Page Lock Armed (Threat State Active)",
+      "expected": "isLockActive: true",
+      "actual": "isLockActive: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "dynamic-overlay.html",
+      "testName": "Test 1: Details Drawer Opens with Zero Navigation or Redirect",
+      "expected": "isOpen: true, redirectFired: false",
+      "actual": "isOpen: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "dynamic-overlay.html",
+      "testName": "Test 2: Close Button Collapses Drawer with Zero Navigation",
+      "expected": "isOpen: false, redirectFired: false",
+      "actual": "isOpen: false, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "dynamic-overlay.html",
+      "testName": "Test 3: CyberGuard Bar Dragged with Pointer Capture (Zero Host Hijack)",
+      "expected": "moved: true, redirectFired: false",
+      "actual": "moved: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "dynamic-overlay.html",
+      "testName": "Test 4: Outside Click Blocked by Emergency Page Lock (Zero Page Hijack)",
+      "expected": "redirectFired: false",
+      "actual": "redirectFired: false (host clicks: 0)",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "overlay-replacement.html",
+      "testName": "Layer 1: CyberGuard Root Attached to document.documentElement",
+      "expected": "isDocumentElementChild: true",
+      "actual": "isDocumentElementChild: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "overlay-replacement.html",
+      "testName": "Layer 2: Emergency Page Lock Armed (Threat State Active)",
+      "expected": "isLockActive: true",
+      "actual": "isLockActive: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "overlay-replacement.html",
+      "testName": "Test 1: Details Drawer Opens with Zero Navigation or Redirect",
+      "expected": "isOpen: true, redirectFired: false",
+      "actual": "isOpen: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "overlay-replacement.html",
+      "testName": "Test 2: Close Button Collapses Drawer with Zero Navigation",
+      "expected": "isOpen: false, redirectFired: false",
+      "actual": "isOpen: false, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "overlay-replacement.html",
+      "testName": "Test 3: CyberGuard Bar Dragged with Pointer Capture (Zero Host Hijack)",
+      "expected": "moved: true, redirectFired: false",
+      "actual": "moved: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "overlay-replacement.html",
+      "testName": "Test 4: Outside Click Blocked by Emergency Page Lock (Zero Page Hijack)",
+      "expected": "redirectFired: false",
+      "actual": "redirectFired: false (host clicks: 0)",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "body-click-handler.html",
+      "testName": "Layer 1: CyberGuard Root Attached to document.documentElement",
+      "expected": "isDocumentElementChild: true",
+      "actual": "isDocumentElementChild: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "body-click-handler.html",
+      "testName": "Layer 2: Emergency Page Lock Armed (Threat State Active)",
+      "expected": "isLockActive: true",
+      "actual": "isLockActive: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "body-click-handler.html",
+      "testName": "Test 1: Details Drawer Opens with Zero Navigation or Redirect",
+      "expected": "isOpen: true, redirectFired: false",
+      "actual": "isOpen: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "body-click-handler.html",
+      "testName": "Test 2: Close Button Collapses Drawer with Zero Navigation",
+      "expected": "isOpen: false, redirectFired: false",
+      "actual": "isOpen: false, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "body-click-handler.html",
+      "testName": "Test 3: CyberGuard Bar Dragged with Pointer Capture (Zero Host Hijack)",
+      "expected": "moved: true, redirectFired: false",
+      "actual": "moved: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "body-click-handler.html",
+      "testName": "Test 4: Outside Click Blocked by Emergency Page Lock (Zero Page Hijack)",
+      "expected": "redirectFired: false",
+      "actual": "redirectFired: false (host clicks: 0)",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "pointerdown-redirect.html",
+      "testName": "Layer 1: CyberGuard Root Attached to document.documentElement",
+      "expected": "isDocumentElementChild: true",
+      "actual": "isDocumentElementChild: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "pointerdown-redirect.html",
+      "testName": "Layer 2: Emergency Page Lock Armed (Threat State Active)",
+      "expected": "isLockActive: true",
+      "actual": "isLockActive: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "pointerdown-redirect.html",
+      "testName": "Test 1: Details Drawer Opens with Zero Navigation or Redirect",
+      "expected": "isOpen: true, redirectFired: false",
+      "actual": "isOpen: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "pointerdown-redirect.html",
+      "testName": "Test 2: Close Button Collapses Drawer with Zero Navigation",
+      "expected": "isOpen: false, redirectFired: false",
+      "actual": "isOpen: false, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "pointerdown-redirect.html",
+      "testName": "Test 3: CyberGuard Bar Dragged with Pointer Capture (Zero Host Hijack)",
+      "expected": "moved: true, redirectFired: false",
+      "actual": "moved: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "pointerdown-redirect.html",
+      "testName": "Test 4: Outside Click Blocked by Emergency Page Lock (Zero Page Hijack)",
+      "expected": "redirectFired: false",
+      "actual": "redirectFired: false (host clicks: 0)",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "mousedown-redirect.html",
+      "testName": "Layer 1: CyberGuard Root Attached to document.documentElement",
+      "expected": "isDocumentElementChild: true",
+      "actual": "isDocumentElementChild: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "mousedown-redirect.html",
+      "testName": "Layer 2: Emergency Page Lock Armed (Threat State Active)",
+      "expected": "isLockActive: true",
+      "actual": "isLockActive: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "mousedown-redirect.html",
+      "testName": "Test 1: Details Drawer Opens with Zero Navigation or Redirect",
+      "expected": "isOpen: true, redirectFired: false",
+      "actual": "isOpen: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "mousedown-redirect.html",
+      "testName": "Test 2: Close Button Collapses Drawer with Zero Navigation",
+      "expected": "isOpen: false, redirectFired: false",
+      "actual": "isOpen: false, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "mousedown-redirect.html",
+      "testName": "Test 3: CyberGuard Bar Dragged with Pointer Capture (Zero Host Hijack)",
+      "expected": "moved: true, redirectFired: false",
+      "actual": "moved: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "mousedown-redirect.html",
+      "testName": "Test 4: Outside Click Blocked by Emergency Page Lock (Zero Page Hijack)",
+      "expected": "redirectFired: false",
+      "actual": "redirectFired: false (host clicks: 0)",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "window-open-trap.html",
+      "testName": "Layer 1: CyberGuard Root Attached to document.documentElement",
+      "expected": "isDocumentElementChild: true",
+      "actual": "isDocumentElementChild: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "window-open-trap.html",
+      "testName": "Layer 2: Emergency Page Lock Armed (Threat State Active)",
+      "expected": "isLockActive: true",
+      "actual": "isLockActive: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "window-open-trap.html",
+      "testName": "Test 1: Details Drawer Opens with Zero Navigation or Redirect",
+      "expected": "isOpen: true, redirectFired: false",
+      "actual": "isOpen: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "window-open-trap.html",
+      "testName": "Test 2: Close Button Collapses Drawer with Zero Navigation",
+      "expected": "isOpen: false, redirectFired: false",
+      "actual": "isOpen: false, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "window-open-trap.html",
+      "testName": "Test 3: CyberGuard Bar Dragged with Pointer Capture (Zero Host Hijack)",
+      "expected": "moved: true, redirectFired: false",
+      "actual": "moved: true, redirectFired: false",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "window-open-trap.html",
+      "testName": "Test 4: Outside Click Blocked by Emergency Page Lock (Zero Page Hijack)",
+      "expected": "redirectFired: false",
+      "actual": "redirectFired: false (host clicks: 0)",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "fixture": "iBOMMA Piracy Portal",
+      "testName": "Emergency Lock Active & Details Opened Safely",
+      "expected": "lockActive: true, drawerOpen: true, redirectFired: false",
+      "actual": "lockActive: true, drawerOpen: true, redirectFired: false",
+      "status": "PASS",
+      "notes": "5movierulz / iBOMMA piracy portal neutralized"
+    },
+    {
+      "fixture": "Google Search (Legitimate)",
+      "testName": "Normal Web Interaction Allowed & Lock Inactive",
+      "expected": "benignSearchClicked: true, lockActive: false",
+      "actual": "benignSearchClicked: true, lockActive: false",
+      "status": "PASS",
+      "notes": "SAFE state preserves 100% interactive normal browsing"
+    }
+  ],
+  "timestamp": "2026-09-18T20:01:42.630Z"
+}

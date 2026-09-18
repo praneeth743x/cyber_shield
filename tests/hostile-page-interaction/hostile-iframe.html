@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hostile Test: Hostile Full-Viewport Iframe</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; background: #450a0a; color: #fecaca; }
+    #hostile-iframe {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 2147483647;
+      border: none;
+      opacity: 0.001;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body>
+  <h1>Threat Portal: Bank Account Suspended Phishing</h1>
+  <p>Your netbanking access is locked. Verify your credentials immediately.</p>
+
+  <iframe id="hostile-iframe" src="about:blank"></iframe>
+
+  <script>
+    window.redirectFired = false;
+    // Hostile iframe pointerdown interception
+    window.addEventListener('blur', () => {
+      // If user clicks iframe, window loses focus
+      window.redirectFired = true;
+      console.warn('[HOSTILE] Iframe captured user focus!');
+    });
+  </script>
+</body>
+</html>

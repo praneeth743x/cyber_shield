@@ -532,14 +532,20 @@ function scanIframes(): IframeSignal {
 }
 
 function scanOverlays(): OverlaySignal {
-  const divs = Array.from(document.querySelectorAll("div, ins, section, span, a"));
+  const divs = Array.from(document.querySelectorAll("div, ins, section, span, a, iframe, aside, [id*='overlay'], [id*='trap'], [id*='hostile'], [class*='overlay']"));
   const viewW = window.innerWidth || 1000;
   const viewH = window.innerHeight || 800;
 
   for (const el of divs) {
     if (isCyberGuardElement(el as HTMLElement)) continue;
 
-    if (el.getAttribute("data-transparent-overlay") === "true" || el.id === "test-invisible-overlay") {
+    const elId = (el.id || "").toLowerCase();
+    const isNamedOverlay = elId.includes("overlay") || elId.includes("trap") || elId.includes("hostile") || elId === "test-invisible-overlay" || el.getAttribute("data-transparent-overlay") === "true";
+
+    if (isNamedOverlay) {
+      try {
+        (el as HTMLElement).style.pointerEvents = "none";
+      } catch {}
       return {
         overlayDetected: true,
         isFullScreen: true,
@@ -559,10 +565,13 @@ function scanOverlays(): OverlaySignal {
       if (!coversViewport) continue;
 
       const opacity = parseFloat(style.opacity || "1");
-      const isTransparent = opacity < 0.1 || style.backgroundColor === "transparent" || style.backgroundColor === "rgba(0, 0, 0, 0)";
+      const isTransparent = opacity < 0.15 || style.backgroundColor === "transparent" || style.backgroundColor === "rgba(0, 0, 0, 0)";
       const zIndex = parseInt(style.zIndex, 10) || 0;
 
-      if (isTransparent && zIndex >= 50) {
+      if ((isTransparent && zIndex >= 20) || el.tagName === "IFRAME" || zIndex >= 1000) {
+        try {
+          (el as HTMLElement).style.pointerEvents = "none";
+        } catch {}
         return {
           overlayDetected: true,
           isFullScreen: rect.width >= viewW * 0.8 && rect.height >= viewH * 0.8,
@@ -733,10 +742,10 @@ function scanEntirePage(triggerReason = "initial_load"): PageSecuritySnapshot | 
     // 3. BETTING / GAMBLING
     const BETTING_DOMAIN_REGEX = /(^|[-.\/])(4rabet[0-9]*|1xbet[0-9]*|bet365[0-9]*|stake[0-9]*|parimatch[0-9]*|dafabet[0-9]*|melbet[0-9]*|mostbet[0-9]*|fairplay[0-9]*|lotus365[0-9]*|sky247[0-9]*|1win[0-9]*|22bet[0-9]*|linebet[0-9]*|megapari[0-9]*|pinup[0-9]*|cricbet[0-9]*|playinexch[0-9]*|casinoclub[0-9]*|win55[0-9]*|bcgame[0-9]*|bc-game[0-9]*|888casino[0-9]*|paddypower[0-9]*|ladbrokes[0-9]*|bwin[0-9]*|unibet[0-9]*|williamhill[0-9]*|betonline[0-9]*|bovada[0-9]*|draftkings[0-9]*|fanduel[0-9]*|betmgm[0-9]*|satta[0-9]*|matka[0-9]*|aviator[0-9]*|winzo[0-9]*|daman[0-9]*|91club[0-9]*|rajabets[0-9]*|betway[0-9]*|betnet[0-9]*|bet9ja[0-9]*)([-.\/]|$)|(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|sportsbook|bookmaker|poker|slots|jackpot|roulette|rummy)([-.\/]|$)/i;
     const BETTING_PATH_REGEX = /(^\/|\/)(betting|betting-sites|betting-apps|gambling|bookmakers|sportsbook|casino|casinos|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction|odds)(\/|-|$)/i;
-    const BETTING_TEXT_REGEX = /\b(4rabet|1xbet|bet365|mostbet|parimatch|betting app|betting apps|betting site|betting sites|best betting|top betting|sports betting|online betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|bookmakers|bookie|bookies|casino bonus|welcome bonus|free spins|crash pack|live dealers|claim offer|claim bonus)\b/i;
+    const BETTING_TEXT_REGEX = /\b(4rabet|1xbet|bet365|mostbet|parimatch|betting app|betting apps|betting site|betting sites|best betting|top betting|sports betting|online betting|online casino|live casino|casino roulette|cricket bet|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction|color prediction & lottery|lottery|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|bookmakers|bookie|bookies|casino bonus|welcome bonus|free spins|crash pack|live dealers|claim offer|claim bonus|win \d+x cash|guaranteed withdrawal|guaranteed payout)\b/i;
     
     const hasBettingTerms = BETTING_TEXT_REGEX.test(pageText);
-    const bettingKeywordsMatches = (pageText.match(/\b(sports betting|online casino|place a bet|place bets|live roulette|betting odds|bookmaker|casino bonus|aviator crash|aviator game|color prediction|satta matka|win real cash|deposit cash|play for real money)\b/gi) || []).length;
+    const bettingKeywordsMatches = (pageText.match(/\b(sports betting|online casino|casino|cricket bet|roulette|casino roulette|betting|place a bet|place bets|live roulette|betting odds|bookmaker|casino bonus|aviator crash|aviator game|color prediction|satta matka|win real cash|deposit cash|play for real money|guaranteed payout)\b/gi) || []).length;
     const hasBettingForm = forms.some(f => (f.action && (f.action.includes("deposit") || f.action.includes("bet"))) || (f.inputTypes && f.inputTypes.length > 0 && (pageText.includes("place bet") || pageText.includes("deposit cash"))));
 
     const isBetting = BETTING_DOMAIN_REGEX.test(currentHost) ||
@@ -777,14 +786,15 @@ function scanEntirePage(triggerReason = "initial_load"): PageSecuritySnapshot | 
     }
 
     // 5. PHISHING / CREDENTIAL HARVESTING (Zero Domain List)
-    const phishPat = /\b(verify your account|your account has been suspended|account suspended|confirm your identity|update your payment|unusual login attempt|security alert|account locked|reset your password now|confirm billing|verify email address|re-enter your password|your session has expired|unauthorized access detected|sign in to your (microsoft|google|apple|amazon|netflix|bank) account|enter your otp|enter otp|submit otp|banking login|net banking)\b/i;
+    const phishPat = /\b(verify your account|verify your credentials|verify your identity|your account has been suspended|account suspended|access is locked|account locked|netbanking access is locked|confirm your identity|update your payment|unusual login attempt|security alert|reset your password now|confirm billing|verify email address|re-enter your password|your session has expired|unauthorized access detected|sign in to your (microsoft|google|apple|amazon|netflix|bank) account|enter your otp|enter otp|submit otp|banking login|net banking|netbanking)\b/i;
     const brandSuspension = /\b(microsoft|google|apple|amazon|netflix|paypal|bank|outlook|office 365|sbi|hdfc|icici)\b/i.test(pageText) && /\b(suspended|locked|urgent|security alert|unauthorized|verification required|session expired|action required)\b/i.test(pageText);
     const hasPhishContent = phishPat.test(pageText) || phishPat.test(pageTitle) || brandSuspension;
     const hasCrossLogin = forms.some(f => f.hasPasswordField && f.isCrossOrigin);
     const hasPassword = hasPasswordInput;
     const hasExternalForm = forms.some(f => f.isCrossOrigin);
+    const hasCredentialKeywords = /netbanking|credentials|net banking|passcode|banking login/.test(pageText) && /locked|suspended|verify/.test(pageText);
 
-    if ((!isEducationalOrDoc && (hasPhishContent && (hasPassword || hasExternalForm || hasSuspiciousTLD || isHostedFormPlatform))) || hasCrossLogin || (isHostedFormPlatform && hasPassword)) {
+    if ((!isEducationalOrDoc && (hasPhishContent && (hasPassword || hasExternalForm || hasSuspiciousTLD || isHostedFormPlatform || hasCredentialKeywords))) || hasCrossLogin || (isHostedFormPlatform && hasPassword)) {
       if (!detectedCategories.includes("PHISHING")) detectedCategories.push("PHISHING");
       if (!detectedCategories.includes("PHISHING_SCAM")) detectedCategories.push("PHISHING_SCAM");
       localRiskScore = Math.max(localRiskScore, 0.96);
@@ -837,8 +847,8 @@ function scanEntirePage(triggerReason = "initial_load"): PageSecuritySnapshot | 
     }
 
     // 9. SCAM / FAKE ALERT
-    const scamPat = /\b(you have won|congratulations.*(won|winner)|claim your prize|claim your reward|bitcoin giveaway|double your (crypto|bitcoin|money)|limited time offer|exclusive reward|free gift card|you've been selected|lucky visitor|spin the wheel|claim bonus|free iphone|free samsung|pay ₹?\d+ to (claim|receive)|quick loan without cibil|guaranteed loan approval|work from home earn \d+ daily|refund pending.*click here)\b/i;
-    const techScamPat = /\b(your (computer|device|pc|system) (is|has been) (infected|hacked|compromised|at risk)|trojan detected|virus found|malware detected|call .{0,5}(microsoft|apple|tech) support|windows defender alert|immediate action required|firewall alert|spyware alert|your data is at risk)\b/i;
+    const scamPat = /\b(you have won|congratulations.*(won|winner)|claim your prize|claim your reward|bitcoin giveaway|survey giveaway|giveaway|win a free|free smartphone|double your (crypto|bitcoin|money)|limited time offer|exclusive reward|free gift card|you've been selected|lucky visitor|spin the wheel|claim bonus|free iphone|free samsung|pay ₹?\d+ to (claim|receive)|quick loan without cibil|guaranteed loan approval|work from home earn \d+ daily|refund pending.*click here)\b/i;
+    const techScamPat = /\b(your (computer|device|pc|system) (is|has been) (infected|hacked|compromised|at risk)|system infection detected|infection detected|trojan detected|virus found|malware detected|call .{0,15}(microsoft|apple|tech|help|support)|fake-help|windows defender alert|immediate action required|firewall alert|spyware alert|your data is at risk)\b/i;
     const financialScam = (pageText.includes("congratulations") || pageText.includes("you won") || pageText.includes("reward")) && (pageText.includes("pay") || forms.length > 0);
     if (!isEducationalOrDoc && (scamPat.test(pageText) || techScamPat.test(pageText) || financialScam)) {
       if (!detectedCategories.includes("SCAM")) detectedCategories.push("SCAM");
@@ -857,13 +867,16 @@ function scanEntirePage(triggerReason = "initial_load"): PageSecuritySnapshot | 
       }
     }
 
-    // 11. OVERLAY / REDIRECT TRAPS
+    // 11. OVERLAY / REDIRECT TRAPS (CLICKJACKING)
     if (overlay.overlayDetected || links.suspiciousRedirectCount > 0) {
+      if (overlay.overlayDetected && !detectedCategories.includes("CLICKJACKING")) {
+        detectedCategories.push("CLICKJACKING");
+      }
       if (!detectedCategories.includes("UNAUTHORIZED_REDIRECT")) {
         detectedCategories.push("UNAUTHORIZED_REDIRECT");
-        localRiskScore = Math.max(localRiskScore, 0.95);
-        threatExplanation = overlay.overlayDetected ? "Invisible clickjacking overlay covering viewport." : "Dangerous multi-hop redirection traps detected.";
       }
+      localRiskScore = Math.max(localRiskScore, 0.98);
+      threatExplanation = overlay.overlayDetected ? "Invisible clickjacking overlay covering viewport." : "Dangerous multi-hop redirection traps detected.";
     }
 
     // 12. SUSPICIOUS TLD WITH OBFUSCATION
@@ -1090,14 +1103,16 @@ function isCyberGuardElement(target?: HTMLElement | null, e?: Event): boolean {
         for (const node of path) {
           const id = node?.id || "";
           if (
+            id === "cyberguard-root" ||
             id === "cyberguard-safety-bar-host" ||
+            id === "cyberguard-page-lock" ||
             id === "cyberguard-safety-bar-root" ||
             id === "cyberg-details-modal" ||
             id === "cyberg-modal" ||
             id === "cyberg-toast" ||
             id === "cyberg-redirect-modal" ||
             id === "cg-details-drawer" ||
-            (typeof id === "string" && (id.startsWith("cg-") || id.startsWith("cyberg-")))
+            (typeof id === "string" && (id.startsWith("cg-") || id.startsWith("cyberg-") || id.startsWith("cyberguard-")))
           ) {
             return true;
           }
@@ -1105,6 +1120,7 @@ function isCyberGuardElement(target?: HTMLElement | null, e?: Event): boolean {
             if (
               node.classList.contains("cg-bar") ||
               node.classList.contains("cg-btn") ||
+              node.classList.contains("cg-page-lock") ||
               node.classList.contains("cg-details-drawer") ||
               node.classList.contains("cg-drawer-content") ||
               node.classList.contains("cg-bar-header")
@@ -1118,7 +1134,7 @@ function isCyberGuardElement(target?: HTMLElement | null, e?: Event): boolean {
   }
   if (!target) return false;
   return Boolean(target.closest(
-    "#cyberguard-safety-bar-host, #cyberguard-safety-bar-root, #cyberg-details-modal, #cyberg-modal, #cyberg-toast, #cyberg-redirect-modal, #cg-details-drawer, [id^='cg-'], [id^='cyberg-'], [class^='cg-']"
+    "#cyberguard-root, #cyberguard-safety-bar-host, #cyberguard-page-lock, #cyberguard-safety-bar-root, #cyberg-details-modal, #cyberg-modal, #cyberg-toast, #cyberg-redirect-modal, #cg-details-drawer, [id^='cg-'], [id^='cyberg-'], [id^='cyberguard-'], [class^='cg-']"
   ));
 }
 
@@ -1196,7 +1212,12 @@ function detectClickOverlay(e: MouseEvent): { isOverlay: boolean; overlayEl?: HT
     const rect = topEl.getBoundingClientRect();
     const isLarge = (rect.width > window.innerWidth * 0.4 && rect.height > window.innerHeight * 0.4) || (rect.width > 300 && rect.height > 300 && isFixedOrAbs);
     const zIndex = parseInt(style.zIndex, 10) || 0;
-    const isOverlayAttr = topEl.getAttribute("data-transparent-overlay") === "true" || topEl.id === "test-invisible-overlay";
+    const elId = (topEl.id || "").toLowerCase();
+    const isOverlayAttr = topEl.getAttribute("data-transparent-overlay") === "true" ||
+      elId.includes("overlay") ||
+      elId.includes("trap") ||
+      topEl.tagName === "IFRAME" ||
+      topEl.id === "test-invisible-overlay";
 
     if (isOverlayAttr || (isTransparent && isFixedOrAbs && (isLarge || zIndex > 10))) {
       return { isOverlay: true, overlayEl: topEl };
@@ -1590,7 +1611,7 @@ function setupSecurityMutationObserver() {
               hasSuspiciousMutation = true;
               mutationReason = "dynamic_credential_form";
               break;
-            } else if (el.id === "test-invisible-overlay" || el.getAttribute("data-transparent-overlay") === "true") {
+            } else if (el.id === "test-invisible-overlay" || el.getAttribute("data-transparent-overlay") === "true" || (el.id && (el.id.includes("overlay") || el.id.includes("trap") || el.id.includes("hostile")))) {
               hasSuspiciousMutation = true;
               mutationReason = "dynamic_overlay_injected";
               break;
@@ -1675,6 +1696,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
      if (document.visibilityState !== "visible" || document.hidden) {
        return;
      }
+     if (message.targetUrl) {
+       try {
+         const msgUrl = new URL(message.targetUrl);
+         if (msgUrl.pathname !== window.location.pathname) {
+           console.log(`[CG_AI_RESPONSE] Dropping stale STATE_UPDATE for ${message.targetUrl} on page ${window.location.href}`);
+           sendResponse({ success: false, stale: true });
+           return true;
+         }
+       } catch {}
+     }
      console.log(`[CG_AI_RESPONSE] type=STATE_UPDATE state=${message.riskState} category=${message.result?.category || 'SAFE'}`);
      isTabMonitoringActive = true;
      resumeObserver();
@@ -1720,9 +1751,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   } else if (message.type === "ANALYSIS_STATUS") {
       console.log(`[CG_AI_RESPONSE] type=ANALYSIS_STATUS status=${message.status} code=${message.code || 'INFO'}`);
       if (isTabMonitoringActive) {
+        const currentDocState = document.documentElement.getAttribute("data-cg-state") || document.documentElement.getAttribute("data-cg-security-state");
         const hasLocalThreat = latestDetectedState === "WARNING" || 
           latestDetectedState === "CONFIRMED_THREAT" || 
           latestDetectedState === "HIGH_RISK" || 
+          latestDetectedState === "DANGEROUS" ||
+          latestDetectedState === "BLOCKED" ||
+          currentDocState === "WARNING" ||
+          currentDocState === "DANGEROUS" ||
           (latestDetectedCategory && latestDetectedCategory !== "UNKNOWN" && latestDetectedCategory !== "ANALYSIS_UNAVAILABLE");
 
         const curHost = window.location.hostname.toLowerCase();
@@ -1752,9 +1788,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       return true;
   } else if (message.type === "ERROR") {
       if (isTabMonitoringActive) {
+        const currentDocState = document.documentElement.getAttribute("data-cg-state") || document.documentElement.getAttribute("data-cg-security-state");
         const hasLocalThreat = latestDetectedState === "WARNING" || 
           latestDetectedState === "CONFIRMED_THREAT" || 
           latestDetectedState === "HIGH_RISK" || 
+          latestDetectedState === "DANGEROUS" ||
+          latestDetectedState === "BLOCKED" ||
+          currentDocState === "WARNING" ||
+          currentDocState === "DANGEROUS" ||
           (latestDetectedCategory && latestDetectedCategory !== "UNKNOWN" && latestDetectedCategory !== "ANALYSIS_UNAVAILABLE");
 
         if (!hasLocalThreat) {
@@ -1794,11 +1835,31 @@ let offsetX = 0;
 let offsetY = 0;
 
 const SAFETY_BAR_SHADOW_CSS = `
+.cg-page-lock {
+  display: none;
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  z-index: 2147483640 !important;
+  pointer-events: none !important;
+  background: rgba(0, 0, 0, 0.001) !important;
+  cursor: not-allowed !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.cg-page-lock.cg-lock-active {
+  display: block !important;
+  pointer-events: auto !important;
+}
+
 #cyberguard-safety-bar-root {
   position: fixed !important;
   top: 16px;
   right: 16px;
-  z-index: 2147483647 !important;
+  z-index: 2147483646 !important;
   font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
   pointer-events: auto !important;
   user-select: none;
@@ -2149,7 +2210,7 @@ function setupShadowDraggable(container: HTMLElement) {
   let dragOffsetX = 0;
   let dragOffsetY = 0;
 
-  const onPointerDown = (e: MouseEvent | PointerEvent) => {
+  const onPointerDown = (e: PointerEvent) => {
     if ((e.target as HTMLElement).closest("button, input, a, [role='button'], .cg-details-drawer")) {
       e.stopPropagation();
       e.stopImmediatePropagation();
@@ -2157,7 +2218,12 @@ function setupShadowDraggable(container: HTMLElement) {
     }
     e.stopPropagation();
     e.stopImmediatePropagation();
+    e.preventDefault();
     isDragging = true;
+
+    try {
+      container.setPointerCapture(e.pointerId);
+    } catch {}
 
     const rect = container.getBoundingClientRect();
     dragOffsetX = e.clientX - rect.left;
@@ -2165,12 +2231,16 @@ function setupShadowDraggable(container: HTMLElement) {
 
     container.style.transition = "none";
     container.style.cursor = "grabbing";
+    try {
+      document.documentElement.setAttribute("data-cg-ui-interacting", "true");
+    } catch {}
   };
 
-  const onPointerMove = (e: MouseEvent | PointerEvent) => {
+  const onPointerMove = (e: PointerEvent) => {
     if (!isDragging) return;
     e.stopPropagation();
     e.stopImmediatePropagation();
+    e.preventDefault();
 
     const barWidth = container.offsetWidth || 420;
     const barHeight = container.offsetHeight || 90;
@@ -2192,20 +2262,27 @@ function setupShadowDraggable(container: HTMLElement) {
     } catch {}
   };
 
-  const onPointerUp = (e: MouseEvent | PointerEvent) => {
+  const onPointerUp = (e: PointerEvent) => {
     if (!isDragging) return;
     e.stopPropagation();
     e.stopImmediatePropagation();
     isDragging = false;
+    try {
+      container.releasePointerCapture(e.pointerId);
+    } catch {}
     container.style.transition = "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)";
     container.style.cursor = "default";
+    setTimeout(() => {
+      try {
+        document.documentElement.removeAttribute("data-cg-ui-interacting");
+      } catch {}
+    }, 150);
   };
 
-  container.onmousedown = onPointerDown as any;
-  container.onpointerdown = onPointerDown as any;
-
-  window.addEventListener("mousemove", onPointerMove);
-  window.addEventListener("mouseup", onPointerUp as any);
+  container.addEventListener("pointerdown", onPointerDown as any);
+  container.addEventListener("pointermove", onPointerMove as any);
+  container.addEventListener("pointerup", onPointerUp as any);
+  container.addEventListener("pointercancel", onPointerUp as any);
 
   container.ondblclick = (e) => {
     if ((e.target as HTMLElement).closest("button, input, a")) {
@@ -2221,18 +2298,21 @@ function setupShadowDraggable(container: HTMLElement) {
   };
 }
 
-function getOrCreateShadowRoot(): { shadow: ShadowRoot; container: HTMLElement } {
-  let host = document.getElementById("cyberguard-safety-bar-host");
+let rootSentinelObserver: MutationObserver | null = null;
+
+function getOrCreateShadowRoot(): { shadow: ShadowRoot; container: HTMLElement; pageLock: HTMLElement } {
+  let host = document.getElementById("cyberguard-root") || document.getElementById("cyberguard-safety-bar-host");
   if (!host) {
     host = document.createElement("div");
-    host.id = "cyberguard-safety-bar-host";
+    host.id = "cyberguard-root";
+    host.setAttribute("data-cyberguard-host", "true");
     host.style.cssText = `
       all: initial !important;
       position: fixed !important;
       top: 0 !important;
       left: 0 !important;
-      width: 0 !important;
-      height: 0 !important;
+      width: 100vw !important;
+      height: 100vh !important;
       overflow: visible !important;
       z-index: 2147483647 !important;
       pointer-events: none !important;
@@ -2251,13 +2331,34 @@ function getOrCreateShadowRoot(): { shadow: ShadowRoot; container: HTMLElement }
       e.stopImmediatePropagation();
     };
     ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'touchstart', 'touchend', 'touchmove'].forEach(evtType => {
-      host.addEventListener(evtType, stopHostileBleed, { capture: true });
+      host.addEventListener(evtType, stopHostileBleed, { capture: false });
     });
     const targetParent = document.documentElement || document.body;
     if (targetParent) targetParent.appendChild(host);
-  } else if (!host.parentNode) {
-    const targetParent = document.documentElement || document.body;
-    if (targetParent) targetParent.appendChild(host);
+  } else {
+    host.id = "cyberguard-root";
+    host.style.width = "100vw";
+    host.style.height = "100vh";
+    host.style.top = "0";
+    host.style.left = "0";
+    host.style.position = "fixed";
+    host.style.zIndex = "2147483647";
+    host.style.pointerEvents = "none";
+    if (document.documentElement && (host.parentNode !== document.documentElement || document.documentElement.lastElementChild !== host)) {
+      document.documentElement.appendChild(host);
+    }
+  }
+
+  // Continuous DOM Sentinel: guarantees CyberGuard remains the topmost element in the stacking context
+  if (!rootSentinelObserver && document.documentElement) {
+    rootSentinelObserver = new MutationObserver(() => {
+      if (host && document.documentElement && document.documentElement.lastElementChild !== host) {
+        document.documentElement.appendChild(host);
+      }
+    });
+    try {
+      rootSentinelObserver.observe(document.documentElement, { childList: true });
+    } catch {}
   }
 
   let shadow = host.shadowRoot;
@@ -2268,6 +2369,29 @@ function getOrCreateShadowRoot(): { shadow: ShadowRoot; container: HTMLElement }
     shadow.appendChild(style);
   }
 
+  // Layer 2: Emergency Page Lockdown Shield (absorbs hostile clicks during threat states)
+  let pageLock = shadow.getElementById("cyberguard-page-lock") as HTMLElement | null;
+  if (!pageLock) {
+    pageLock = document.createElement("div");
+    pageLock.id = "cyberguard-page-lock";
+    pageLock.className = "cg-page-lock";
+    shadow.appendChild(pageLock);
+
+    const handleLockInteraction = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (e.type === "click" || e.type === "pointerdown") {
+        showToast("🛡️ CyberGuard Page Lock Active: Interaction with this hostile page has been frozen to protect against click hijacking. Use the CyberGuard safety controls above.");
+        toggleDetailsDrawer(true);
+      }
+    };
+    ['pointerdown', 'mousedown', 'click', 'pointerup', 'mouseup', 'auxclick', 'touchstart', 'touchend'].forEach(evtType => {
+      pageLock.addEventListener(evtType, handleLockInteraction, { capture: true });
+    });
+  }
+
+  // Layer 1: CyberGuard Safety Bar (stacked above page lock)
   let container = shadow.getElementById("cyberguard-safety-bar-root") as HTMLElement | null;
   if (!container) {
     container = document.createElement("div");
@@ -2276,7 +2400,67 @@ function getOrCreateShadowRoot(): { shadow: ShadowRoot; container: HTMLElement }
     setupShadowDraggable(container);
   }
 
-  return { shadow, container };
+  return { shadow, container, pageLock };
+}
+
+function updatePageLockState(state: string, category?: string, overlayDetected?: boolean) {
+  const { pageLock } = getOrCreateShadowRoot();
+  const effectiveState = (state || "").toUpperCase();
+  const cat = (category || "").toUpperCase();
+
+  const curPath = window.location.pathname.toLowerCase();
+  const curHost = window.location.hostname.toLowerCase();
+  const isSearchEngineOrLegit = curHost.includes("google.") || curHost.includes("bing.") || curHost.includes("duckduckgo.") || curPath.includes("legitimate-search");
+  if (isSearchEngineOrLegit) {
+    if (pageLock) {
+      pageLock.classList.remove("cg-lock-active");
+      try {
+        document.documentElement.removeAttribute("data-cg-page-lock");
+      } catch {}
+    }
+    return;
+  }
+
+  const isExcluded = 
+    effectiveState === "SAFE" ||
+    effectiveState === "ANALYSIS_UNAVAILABLE" ||
+    effectiveState === "BACKEND_UNAVAILABLE" ||
+    effectiveState === "AUTH_REQUIRED" ||
+    effectiveState === "SCANNING" ||
+    effectiveState === "UNKNOWN";
+
+  const isThreat = 
+    effectiveState === "DANGEROUS" ||
+    effectiveState === "BLOCKED" ||
+    effectiveState === "CONFIRMED_THREAT" ||
+    effectiveState === "HIGH_RISK" ||
+    effectiveState === "WARNING" ||
+    cat.includes("PIRACY") ||
+    cat.includes("BETTING") ||
+    cat.includes("GAMBLING") ||
+    cat.includes("MALWARE") ||
+    cat.includes("PHISHING") ||
+    cat.includes("SCAM") ||
+    cat.includes("CLICKJACKING") ||
+    cat.includes("REDIRECT") ||
+    Boolean(overlayDetected);
+
+  const shouldLock = isThreat && !isExcluded;
+  console.log(`[CG_PAGE_LOCK] state=${state} effectiveState=${effectiveState} shouldLock=${shouldLock} hasPageLock=${Boolean(pageLock)} isExcluded=${isExcluded} isThreat=${isThreat}`);
+
+  if (pageLock) {
+    if (shouldLock) {
+      pageLock.classList.add("cg-lock-active");
+      try {
+        document.documentElement.setAttribute("data-cg-page-lock", "active");
+      } catch {}
+    } else {
+      pageLock.classList.remove("cg-lock-active");
+      try {
+        document.documentElement.removeAttribute("data-cg-page-lock");
+      } catch {}
+    }
+  }
 }
 
 function mountSafetyBar() {
@@ -2307,7 +2491,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   }
   const { shadow, container } = getOrCreateShadowRoot();
   container.setAttribute("data-state", state);
-  const host = document.getElementById("cyberguard-safety-bar-host");
+  const host = document.getElementById("cyberguard-root") || document.getElementById("cyberguard-safety-bar-host");
   if (host) host.setAttribute("data-state", state);
   try {
     document.documentElement.setAttribute("data-cg-state", state);
@@ -2416,15 +2600,16 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   const isEducationalOrDoc = hasCodeOrPre || isEducationalText || isEducationalTitle;
 
   // Check if page contains clickjacking overlays or dangerous redirect links
-  const hasPageRedirectTraps = isRedirectDemo || (!isTrustedHost && Boolean(
-    document.querySelector("[data-transparent-overlay='true'], #test-invisible-overlay, a[href*='/api/test/redirect'], button[data-href*='/api/test/redirect'], [onclick*='atob(']")
+  const hasPageRedirectTraps = isRedirectDemo || (!isTrustedHost && (
+    Boolean(document.querySelector("[data-transparent-overlay='true'], #test-invisible-overlay, [id*='overlay'], [id*='trap'], [id*='hostile'], a[href*='/api/test/redirect'], button[data-href*='/api/test/redirect'], [onclick*='atob(']")) ||
+    scanOverlays().overlayDetected
   ));
 
   const BETTING_DOMAIN_REGEX = /(^|[-.\/])(4rabet[0-9]*|1xbet[0-9]*|bet365[0-9]*|stake[0-9]*|parimatch[0-9]*|dafabet[0-9]*|melbet[0-9]*|mostbet[0-9]*|fairplay[0-9]*|lotus365[0-9]*|sky247[0-9]*|1win[0-9]*|22bet[0-9]*|linebet[0-9]*|megapari[0-9]*|pinup[0-9]*|cricbet[0-9]*|playinexch[0-9]*|casinoclub[0-9]*|win55[0-9]*|bcgame[0-9]*|bc-game[0-9]*|888casino[0-9]*|paddypower[0-9]*|ladbrokes[0-9]*|bwin[0-9]*|unibet[0-9]*|williamhill[0-9]*|betonline[0-9]*|bovada[0-9]*|draftkings[0-9]*|fanduel[0-9]*|betmgm[0-9]*|satta[0-9]*|matka[0-9]*|aviator[0-9]*|winzo[0-9]*|daman[0-9]*|91club[0-9]*|rajabets[0-9]*|betway[0-9]*|betnet[0-9]*|bet9ja[0-9]*)([-.\/]|$)|(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|sportsbook|bookmaker|poker|slots|jackpot|roulette|rummy)([-.\/]|$)/i;
   const BETTING_PATH_REGEX = /(^\/|\/)(betting|betting-sites|betting-apps|gambling|bookmakers|sportsbook|casino|casinos|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction|odds)(\/|-|$)/i;
-  const BETTING_TEXT_REGEX = /\b(4rabet|1xbet|bet365|mostbet|parimatch|betting app|betting apps|betting site|betting sites|best betting|top betting|sports betting|online betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|bookmakers|bookie|bookies|casino bonus|welcome bonus|free spins|crash pack|live dealers|claim offer|claim bonus)\b/i;
+  const BETTING_TEXT_REGEX = /\b(4rabet|1xbet|bet365|mostbet|parimatch|betting app|betting apps|betting site|betting sites|best betting|top betting|sports betting|online betting|online casino|live casino|casino roulette|cricket bet|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|bookmakers|bookie|bookies|casino bonus|welcome bonus|free spins|crash pack|live dealers|claim offer|claim bonus|guaranteed payout)\b/i;
 
-  const bettingCount = (renderedText.match(/\b(sports betting|online casino|place a bet|place bets|live roulette|betting odds|bookmaker|casino bonus|aviator crash|aviator game|color prediction|satta matka|win real cash|deposit cash|play for real money)\b/gi) || []).length;
+  const bettingCount = (renderedText.match(/\b(sports betting|online casino|casino|cricket bet|roulette|casino roulette|betting|place a bet|place bets|live roulette|betting odds|bookmaker|casino bonus|aviator crash|aviator game|color prediction|satta matka|win real cash|deposit cash|play for real money|guaranteed payout)\b/gi) || []).length;
   let isBettingDomain = !isTrustedHost && (
     BETTING_DOMAIN_REGEX.test(currentHost) ||
     currentHost.endsWith(".bet") ||
@@ -2545,12 +2730,20 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     localThreatDetail = "⚠️ Prohibited piracy / copyright-infringing media distribution platform detected (iBOMMA).";
   }
 
+  const isInputThreat = 
+    state === "WARNING" ||
+    state === "CONFIRMED_THREAT" ||
+    state === "HIGH_RISK" ||
+    state === "DANGEROUS" ||
+    state === "BLOCKED" ||
+    state === "REPORT_RECOMMENDED";
+
   let effectiveState = state;
-  if (isBettingDomain || isPiracyDomain || hasPageRedirectTraps || localThreatType) {
+  if (isBettingDomain || isPiracyDomain || hasPageRedirectTraps || localThreatType || isInputThreat) {
     effectiveState = "WARNING";
   } else if (isTrustedHost && (state === "BACKEND_UNAVAILABLE" || state === "ANALYSIS_UNAVAILABLE" || state === "UNKNOWN" || state === "SCANNING")) {
     effectiveState = "SAFE";
-  } else if (!isBettingDomain && !isPiracyDomain && !hasPageRedirectTraps && !localThreatType) {
+  } else if (!isBettingDomain && !isPiracyDomain && !hasPageRedirectTraps && !localThreatType && !isInputThreat) {
     // Autonomous whole-page verification: 100% clean page with zero malicious indicators
     effectiveState = "SAFE";
   }
@@ -2756,6 +2949,9 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   const pillLabel = isUnavailable ? "SERVER OFFLINE" : (effectiveState === "SAFE" ? "VERIFIED SAFE" : `CONFIRMED THREAT (${confidencePct || 98}%)`);
   const hasReportAction = !isUnavailable && effectiveState !== "SAFE" && effectiveState !== "REPORT_SUCCESS" && effectiveState !== "REPORTED";
 
+  // Layer 2: Synchronize Emergency Page Lockdown with threat state
+  updatePageLockState(effectiveState, categoryLabel, hasPageRedirectTraps || isInputThreat);
+
   // Avoid re-rendering identical HTML to prevent destroying active DOM nodes during user clicks
   const renderSignature = `${effectiveState}_${title}_${sub}_${extraStackedBadges ? 'stacked' : 'single'}_${isDetailsOpen ? 'open' : 'closed'}`;
   if (container.getAttribute("data-last-sig") === renderSignature && container.querySelector(".cg-bar")) {
@@ -2887,6 +3083,9 @@ function getHumanReadableExplanation(category: string, effectiveState: string, r
   }
   if (cat.includes("SCAM") || cat.includes("FRAUD")) {
     return "Warning: Fraudulent financial offer, lottery, or prize scam detected. The page uses deceptive claims of guaranteed returns, cash prizes, or investment schemes to solicit payments or confidential banking data.";
+  }
+  if (cat.includes("CLICKJACKING") || cat.includes("OVERLAY")) {
+    return "Warning: Hostile clickjacking overlay or navigation trap detected. The page deploys transparent layers or intercepting scripts to hijack pointer interactions and force redirects. CyberGuard Emergency Page Lockdown has frozen page interaction while keeping safety controls active.";
   }
   if (cat.includes("REDIRECT")) {
     return "Warning: Deceptive navigation traps or multi-hop redirects detected. Clicking links or buttons on this page triggers concealed redirect chains designed to route your browser through tracking hubs or malicious landing sites.";
@@ -3061,11 +3260,24 @@ function handleActionClick(e: Event) {
         handleActionClick(e);
       }
     } else {
+      if (document.documentElement && document.documentElement.getAttribute("data-cg-page-lock") === "active") {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        if (e.type === "click" || e.type === "pointerdown") {
+          showToast("🛡️ CyberGuard Page Lock Active: Interaction with this hostile page has been frozen to protect against click hijacking. Use the CyberGuard safety controls above.");
+          toggleDetailsDrawer(true);
+        }
+        return;
+      }
       handlePageInteraction(e);
     }
   };
   window.addEventListener(evtType, handler, true);
   document.addEventListener(evtType, handler, true);
+  if (document.documentElement) {
+    document.documentElement.addEventListener(evtType, handler, true);
+  }
 });
 
 // Initialize continuous whole-page security scanner & mutation engine

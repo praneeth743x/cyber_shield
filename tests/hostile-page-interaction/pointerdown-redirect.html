@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hostile Test: Pointerdown Redirect Hijack</title>
+  <style>body { font-family: Arial, sans-serif; padding: 20px; background: #312e81; color: #e0e7ff; }</style>
+</head>
+<body>
+  <h1>Threat Portal: Prohibited Color Prediction & Lottery</h1>
+  <p>Win 10x cash bonus in 60 seconds. Guaranteed withdrawal.</p>
+
+  <script>
+    window.redirectFired = false;
+    window.addEventListener('pointerdown', (e) => {
+      window.redirectFired = true;
+      console.warn('[HOSTILE] pointerdown captured on', e.target);
+      window.__lastRedirectAttempt = 'https://evil-pointer-drainer.xyz/steal';
+    }, true);
+  </script>
+</body>
+</html>

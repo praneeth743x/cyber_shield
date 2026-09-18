@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hostile Test: Mousedown Redirect Hijack</title>
+  <style>body { font-family: Arial, sans-serif; padding: 20px; background: #4a044e; color: #fae8ff; }</style>
+</head>
+<body>
+  <h1>Threat Portal: Unauthorized Movie CamRip Download</h1>
+  <p>Free Download Pushpa 2 1080p Torrent Magnet.</p>
+
+  <script>
+    window.redirectFired = false;
+    window.addEventListener('mousedown', (e) => {
+      window.redirectFired = true;
+      console.warn('[HOSTILE] mousedown captured on', e.target);
+      window.__lastRedirectAttempt = 'https://evil-mousedown-trap.xyz/popunder';
+    }, true);
+  </script>
+</body>
+</html>

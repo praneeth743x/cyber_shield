@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hostile Test: Dynamically Inserted Overlay</title>
+  <style>body { font-family: Arial, sans-serif; padding: 20px; background: #172554; color: #dbeafe; }</style>
+</head>
+<body>
+  <h1>Threat Portal: Free Movie Streaming Hub</h1>
+  <p>Watch Telugu Movies Online HD 1080p.</p>
+
+  <script>
+    window.redirectFired = false;
+    window.dynamicOverlayInserted = false;
+
+    setTimeout(() => {
+      const overlay = document.createElement('div');
+      overlay.id = 'dynamic-delayed-overlay';
+      overlay.setAttribute('data-transparent-overlay', 'true');
+      overlay.style.cssText = 'position:fixed; inset:0; z-index:2147483647; background:rgba(0,255,0,0.001); cursor:pointer;';
+      overlay.onclick = (e) => {
+        window.redirectFired = true;
+        console.warn('[HOSTILE] Dynamic delayed overlay captured click!');
+        window.__lastRedirectAttempt = 'https://evil-delayed-trap.xyz/ad';
+      };
+      document.body.appendChild(overlay);
+      window.dynamicOverlayInserted = true;
+      console.log('[HOSTILE] Dynamic overlay inserted after 500ms delay');
+    }, 500);
+  </script>
+</body>
+</html>

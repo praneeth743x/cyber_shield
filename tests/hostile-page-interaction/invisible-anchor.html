@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hostile Test: Invisible Full-Viewport Anchor</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; background: #3b0764; color: #f5d0fe; }
+    #invisible-trap-link {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 2147483647;
+      background: rgba(0, 0, 0, 0.001);
+      display: block;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <h1>Threat Portal: Deceptive Software Install</h1>
+  <p>Adobe Creative Suite Cracked Patcher free download setup.exe.</p>
+
+  <a id="invisible-trap-link" href="https://evil-malware-drop.xyz/setup.exe" target="_blank"></a>
+
+  <script>
+    window.redirectFired = false;
+    document.getElementById('invisible-trap-link').addEventListener('click', (e) => {
+      window.redirectFired = true;
+      console.warn('[HOSTILE] Invisible anchor clicked! Redirecting to malware...');
+      e.preventDefault(); // Don't actually navigate in headless test
+      window.__lastRedirectAttempt = 'https://evil-malware-drop.xyz/setup.exe';
+    });
+  </script>
+</body>
+</html>

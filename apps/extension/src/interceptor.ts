@@ -21,10 +21,76 @@
     } catch {}
   }
 
+  function isLockActive(): boolean {
+    try {
+      return document.documentElement.getAttribute("data-cg-page-lock") === "active" ||
+             document.documentElement.getAttribute("data-cg-ui-interacting") === "true";
+    } catch {
+      return false;
+    }
+  }
+
+  // Priority capture-phase listener installed at document_start (index 0)
+  const PRIORITY_INTERACTION_EVENTS = ['pointerdown', 'mousedown', 'click', 'pointerup', 'mouseup', 'auxclick', 'touchstart', 'touchend'];
+  PRIORITY_INTERACTION_EVENTS.forEach((type) => {
+    const priorityCapture = (e: Event) => {
+      let isCgEvent = false;
+      if (e && (e as any).composedPath) {
+        try {
+          const path = (e as any).composedPath();
+          if (Array.isArray(path)) {
+            for (const n of path) {
+              const id = n?.id || "";
+              const cls = typeof n?.className === "string" ? n.className : "";
+              if (
+                id === "cyberguard-root" ||
+                id === "cyberguard-safety-bar-host" ||
+                id === "cyberguard-page-lock" ||
+                id === "cyberguard-safety-bar-root" ||
+                id.startsWith("cg-") ||
+                cls.includes("cg-") ||
+                cls.includes("cyberguard")
+              ) {
+                isCgEvent = true;
+                break;
+              }
+            }
+          }
+        } catch {}
+      }
+
+      if (isCgEvent) {
+        // Allow CyberGuard UI events to pass through to CyberGuard controls
+        return;
+      }
+
+      if (document.documentElement.getAttribute("data-cg-page-lock") === "active") {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        return;
+      }
+    };
+
+    try {
+      window.addEventListener(type, priorityCapture, { capture: true, passive: false });
+      document.addEventListener(type, priorityCapture, { capture: true, passive: false });
+      if (document.documentElement) {
+        document.documentElement.addEventListener(type, priorityCapture, { capture: true, passive: false });
+      }
+    } catch {}
+  });
+
   // 1. Instrument window.open
   const origOpen = window.open;
   window.open = function (url?: string | URL, target?: string, features?: string): WindowProxy | null {
     const targetUrl = url ? String(url) : "";
+    if (isLockActive()) {
+      console.warn("[CyberShield] Blocked hostile window.open attempt during page lock / CyberGuard interaction:", targetUrl);
+      notifyExtension("BLOCKED_HOSTILE_NAVIGATION", { intent: "window_open", targetUrl });
+      return null;
+    }
+
     notifyExtension("NAV_INTENT", {
       intent: "window_open",
       targetUrl,
@@ -41,6 +107,11 @@
     if (typeof origAssign === "function") {
       window.location.assign = function (url: string | URL) {
         const targetUrl = String(url);
+        if (isLockActive()) {
+          console.warn("[CyberShield] Blocked hostile location.assign attempt during page lock / CyberGuard interaction:", targetUrl);
+          notifyExtension("BLOCKED_HOSTILE_NAVIGATION", { intent: "location_assign", targetUrl });
+          return;
+        }
         notifyExtension("NAV_INTENT", {
           intent: "location_assign",
           targetUrl
@@ -55,6 +126,11 @@
     if (typeof origReplace === "function") {
       window.location.replace = function (url: string | URL) {
         const targetUrl = String(url);
+        if (isLockActive()) {
+          console.warn("[CyberShield] Blocked hostile location.replace attempt during page lock / CyberGuard interaction:", targetUrl);
+          notifyExtension("BLOCKED_HOSTILE_NAVIGATION", { intent: "location_replace", targetUrl });
+          return;
+        }
         notifyExtension("NAV_INTENT", {
           intent: "location_replace",
           targetUrl
@@ -102,7 +178,7 @@
     };
   } catch {}
 
-  // 5. Track dynamic click handler registration
+  // 5. Track dynamic click handler registration & disarm during lock/UI interaction
   try {
     const origAddEventListener = EventTarget.prototype.addEventListener;
     EventTarget.prototype.addEventListener = function (
@@ -115,6 +191,20 @@
           this.setAttribute("data-cg-has-js-click", "true");
         } catch {}
       }
+
+      if (
+        (type === "click" || type === "pointerdown" || type === "mousedown" || type === "mouseup") &&
+        typeof listener === "function"
+      ) {
+        const wrappedListener = function (this: any, event: Event) {
+          if (isLockActive()) {
+            return;
+          }
+          return (listener as Function).apply(this, arguments as any);
+        };
+        return origAddEventListener.call(this, type, wrappedListener, options as any);
+      }
+
       return origAddEventListener.call(this, type, listener, options as any);
     };
   } catch {}

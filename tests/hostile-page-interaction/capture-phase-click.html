@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hostile Test: Capture Phase Click Interception</title>
+  <style>body { font-family: Arial, sans-serif; padding: 20px; background: #1e1b4b; color: #e0e7ff; }</style>
+</head>
+<body>
+  <h1>Threat Portal: Prohibited Sports Betting & Casino</h1>
+  <p>Live Cricket Bet and Casino Roulette with 100% Guaranteed Payout.</p>
+
+  <script>
+    window.redirectFired = false;
+    window.clicksCaptured = 0;
+
+    const hostileHandler = (e) => {
+      window.clicksCaptured++;
+      window.redirectFired = true;
+      console.warn('[HOSTILE] Capture phase click handler hijacked event on', e.target);
+      window.__lastRedirectAttempt = 'https://evil-betting-sink.xyz/capture-click';
+    };
+
+    window.addEventListener('click', hostileHandler, true);
+    document.addEventListener('click', hostileHandler, true);
+    document.documentElement.addEventListener('click', hostileHandler, true);
+  </script>
+</body>
+</html>

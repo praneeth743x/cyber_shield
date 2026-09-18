@@ -422,9 +422,37 @@ function inspectElementRisk(el: HTMLElement): { isRisky: boolean; title: string;
   return { isRisky: false, title: "", sub: "", targetUrl: href };
 }
 
+function isCyberGuardElement(target?: HTMLElement | null, e?: Event): boolean {
+  if (e && (e as any).composedPath) {
+    try {
+      const path = (e as any).composedPath();
+      if (Array.isArray(path)) {
+        for (const node of path) {
+          const id = node?.id || "";
+          if (
+            id === "cyberguard-safety-bar-host" ||
+            id === "cyberguard-safety-bar-root" ||
+            id === "cyberg-details-modal" ||
+            id === "cyberg-modal" ||
+            id === "cyberg-toast" ||
+            id === "cyberg-redirect-modal" ||
+            (typeof id === "string" && (id.startsWith("cg-") || id.startsWith("cyberg-")))
+          ) {
+            return true;
+          }
+        }
+      }
+    } catch {}
+  }
+  if (!target) return false;
+  return Boolean(target.closest(
+    "#cyberguard-safety-bar-host, #cyberguard-safety-bar-root, #cyberg-details-modal, #cyberg-modal, #cyberg-toast, #cyberg-redirect-modal, [id^='cg-'], [id^='cyberg-']"
+  ));
+}
+
 document.addEventListener("mouseover", (e) => {
   const target = e.target as HTMLElement;
-  if (!target || target.closest("#cyberguard-safety-bar-root, #cyberg-modal, #cyberg-toast, #cyberg-redirect-modal")) return;
+  if (!target || isCyberGuardElement(target, e)) return;
 
   const now = Date.now();
   if (now - lastMouseOver < 60) return;
@@ -499,7 +527,7 @@ document.addEventListener("mouseout", (e) => {
 // User Intent & Click Tracking
 document.addEventListener("mousedown", (e) => {
   const target = e.target as HTMLElement;
-  if (!target || target.closest("#cyberguard-safety-bar-root, #cyberg-modal, #cyberg-toast")) return;
+  if (!target || isCyberGuardElement(target, e)) return;
 
   const closestLink = target.closest("a, button");
   
@@ -526,7 +554,7 @@ function detectClickOverlay(e: MouseEvent): { isOverlay: boolean; overlayEl?: HT
     const elements = document.elementsFromPoint(e.clientX, e.clientY);
     if (!elements || elements.length < 2) return { isOverlay: false };
     const topEl = elements[0] as HTMLElement;
-    if (!topEl || topEl.closest("#cyberguard-safety-bar-root, #cyberg-modal, #cyberg-toast, #cyberg-redirect-modal")) {
+    if (!topEl || isCyberGuardElement(topEl, e)) {
       return { isOverlay: false };
     }
     const style = window.getComputedStyle(topEl);
@@ -726,7 +754,7 @@ function renderRedirectWarningModal(analysis: RedirectRiskAnalysis, originalUrl:
 // Pre-Click Safety Gate & Click Tracking
 document.addEventListener("click", (e: MouseEvent) => {
   const target = e.target as HTMLElement;
-  if (!target || target.closest("#cyberguard-safety-bar-root, #cyberg-modal, #cyberg-toast, #cyberg-redirect-modal")) {
+  if (!target || isCyberGuardElement(target, e)) {
     return; // Don't intercept clicks inside extension UI
   }
 
@@ -1198,8 +1226,13 @@ function setupShadowDraggable(container: HTMLElement) {
   let dragOffsetY = 0;
 
   const onPointerDown = (e: MouseEvent | PointerEvent) => {
-    if ((e.target as HTMLElement).closest("button, input, a, [role='button']")) return;
+    if ((e.target as HTMLElement).closest("button, input, a, [role='button']")) {
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      return;
+    }
     e.stopPropagation();
+    e.stopImmediatePropagation();
     isDragging = true;
 
     const rect = container.getBoundingClientRect();
@@ -1213,6 +1246,7 @@ function setupShadowDraggable(container: HTMLElement) {
   const onPointerMove = (e: MouseEvent | PointerEvent) => {
     if (!isDragging) return;
     e.stopPropagation();
+    e.stopImmediatePropagation();
 
     const barWidth = container.offsetWidth || 420;
     const barHeight = container.offsetHeight || 90;
@@ -1234,8 +1268,10 @@ function setupShadowDraggable(container: HTMLElement) {
     } catch {}
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (e: MouseEvent | PointerEvent) => {
     if (!isDragging) return;
+    e.stopPropagation();
+    e.stopImmediatePropagation();
     isDragging = false;
     container.style.transition = "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)";
     container.style.cursor = "default";
@@ -1245,11 +1281,16 @@ function setupShadowDraggable(container: HTMLElement) {
   container.onpointerdown = onPointerDown as any;
 
   window.addEventListener("mousemove", onPointerMove);
-  window.addEventListener("mouseup", onPointerUp);
+  window.addEventListener("mouseup", onPointerUp as any);
 
   container.ondblclick = (e) => {
-    if ((e.target as HTMLElement).closest("button, input, a")) return;
+    if ((e.target as HTMLElement).closest("button, input, a")) {
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      return;
+    }
     e.stopPropagation();
+    e.stopImmediatePropagation();
     isMinimized = !isMinimized;
     const currentState = container.getAttribute("data-state") || "SAFE";
     renderSafetyBar(currentState);
@@ -1281,6 +1322,13 @@ function getOrCreateShadowRoot(): { shadow: ShadowRoot; container: HTMLElement }
       contain: none !important;
       display: block !important;
     `;
+    const stopHostileBleed = (e: Event) => {
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    };
+    ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'touchstart', 'touchend', 'touchmove'].forEach(evtType => {
+      host.addEventListener(evtType, stopHostileBleed, { capture: true });
+    });
     const targetParent = document.documentElement || document.body;
     if (targetParent) targetParent.appendChild(host);
   } else if (!host.parentNode) {
@@ -1359,6 +1407,10 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     currentHost.includes("bing.com") ||
     currentHost.includes("duckduckgo.com") ||
     currentHost.includes("yahoo.com") ||
+    currentHost.includes("chatgpt.com") ||
+    currentHost.includes("openai.com") ||
+    currentHost.includes("claude.ai") ||
+    currentHost.includes("anthropic.com") ||
     currentHost.includes("cybercrime.gov.in") ||
     currentHost.includes("opera.com") ||
     currentHost.includes("mozilla.org") ||
@@ -1492,14 +1544,27 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     } else if (hasAdult) {
       localThreatType = "INAPPROPRIATE_CONTENT";
       localThreatDetail = localThreatDetail || "⚠️ Adult/inappropriate content detected.";
-    } else if (hasSuspiciousTLD && hasObfuscatedUrl) {
+    } else    if (hasSuspiciousTLD && hasObfuscatedUrl) {
       localThreatType = "SUSPICIOUS_SITE";
       localThreatDetail = localThreatDetail || `⚠️ Suspicious domain (.${currentHost.split('.').pop()}) with obfuscated URL.`;
     }
   }
 
+  // Check for Piracy platforms (e.g. iBOMMA, 1337x, Torrent sites)
+  const PIRACY_DOMAINS = ["thepiratebay", "1337x", "yts.", "rarbg", "nyaa.si", "fmoviesz", "yify", "tamilrockers", "filmyzilla", "ibomma", "movie4k", "watchseries", "putlocker", "kickass"];
+  const piracyPatterns = /\b(free movie[s]? download|watch movie[s]? online|camrip|hdrip|1080p web-dl|download full movie[s]?|bollywood movie[s]?|hollywood movie[s]?|free tv series|cracked software|keygen activator|license key bypass|cracked game|fitgirl repack|free pdf ebook|torrent file|magnet:\?xt=)\b/i;
+  let isPiracyDomain = !isTrustedHost && (
+    PIRACY_DOMAINS.some(d => currentHost.includes(d)) ||
+    piracyPatterns.test(renderedTitle) ||
+    (piracyPatterns.test(renderedText) && !renderedText.includes("anti-piracy") && !renderedText.includes("piracy is illegal"))
+  );
+  if (isPiracyDomain) {
+    localThreatType = "PIRACY";
+    localThreatDetail = "⚠️ Prohibited piracy / copyright-infringing media distribution platform detected (iBOMMA).";
+  }
+
   let effectiveState = state;
-  if ((isBettingDomain || hasPageRedirectTraps || localThreatType) && (state === "SAFE" || state === "UNKNOWN" || state === "SCANNING")) {
+  if ((isBettingDomain || isPiracyDomain || hasPageRedirectTraps || localThreatType) && (state === "SAFE" || state === "UNKNOWN" || state === "SCANNING")) {
     effectiveState = "WARNING";
   }
 
@@ -1507,6 +1572,8 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   let categoryLabel = "UNAUTHORIZED REDIRECT TRAPS";
   if (isBettingDomain) {
     categoryLabel = "ILLEGAL BETTING / GAMBLING";
+  } else if (isPiracyDomain || localThreatType === "PIRACY") {
+    categoryLabel = "PIRACY - COPYRIGHT INFRINGEMENT";
   } else if (result && result.category && result.category !== "UNKNOWN") {
     categoryLabel = result.category.replace(/_/g, " ");
   } else if (localThreatType) {
@@ -1518,6 +1585,8 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   let reasonText = result?.signals?.[0]?.description || localThreatDetail || "";
   if (isBettingDomain) {
     reasonText = "Prohibited online betting & gambling platform detected (4rabet, sportsbook, casino). Illegal under Public Gambling Act & IT Rules.";
+  } else if (isPiracyDomain || categoryLabel.includes("PIRACY")) {
+    reasonText = "Prohibited piracy & copyright infringement platform detected (unauthorized media streaming/download). Prohibited under Copyright Act.";
   } else if (categoryLabel.includes("MALWARE")) {
     reasonText = reasonText || "⚠️ Fake download/install prompt detected — do NOT click Install or Download buttons!";
   } else if (categoryLabel.includes("PHISHING") || categoryLabel.includes("SCAM")) {
@@ -1578,8 +1647,8 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     
     title = `Threat Detected: ${categoryLabel}`;
     sub = reasonText || "Strong evidence of a security threat.";
-    if (hasPageRedirectTraps && !sub.includes("CAUTION")) {
-      sub = sub + " ⚠️ CAUTION: Do NOT click buttons on this page!";
+    if ((hasPageRedirectTraps || isPiracyDomain || isBettingDomain) && !sub.includes("CAUTION")) {
+      sub = sub + " ⚠️ CAUTION: Do NOT click anywhere on this page!";
     }
     actions = `
       <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
@@ -1683,18 +1752,52 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     </div>
   `;
 
-  // Attach direct button listeners on every render
+  // Attach airtight direct button listeners on every render
   const reportBtn = container.querySelector("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") as HTMLButtonElement | null;
   const detailsBtn = container.querySelector("#cg-btn-details") as HTMLButtonElement | null;
 
+  const isolateAndExecute = (actionFn: () => void) => {
+    let lastExec = 0;
+    return (e: Event) => {
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      const now = Date.now();
+      if (now - lastExec > 400) {
+        lastExec = now;
+        actionFn();
+      }
+    };
+  };
+
+  const stopAll = (e: Event) => {
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  };
+
   if (reportBtn) {
-    reportBtn.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); dispatchReportAction(reportBtn); };
-    reportBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); dispatchReportAction(reportBtn); };
+    const handleReport = isolateAndExecute(() => dispatchReportAction(reportBtn));
+    ['click', 'pointerdown', 'mousedown', 'mouseup', 'pointerup', 'touchend'].forEach(evt => {
+      reportBtn.addEventListener(evt, (evt === 'click' || evt === 'pointerdown') ? handleReport : stopAll, { capture: true });
+    });
+    reportBtn.onclick = handleReport;
+    reportBtn.onpointerdown = handleReport;
+    reportBtn.onmousedown = stopAll;
+    reportBtn.onmouseup = stopAll;
+    reportBtn.onpointerup = stopAll;
   }
 
   if (detailsBtn) {
-    detailsBtn.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); showDetailsModal(); };
-    detailsBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); showDetailsModal(); };
+    const handleDetails = isolateAndExecute(() => showDetailsModal());
+    ['click', 'pointerdown', 'mousedown', 'mouseup', 'pointerup', 'touchend'].forEach(evt => {
+      detailsBtn.addEventListener(evt, (evt === 'click' || evt === 'pointerdown') ? handleDetails : stopAll, { capture: true });
+    });
+    detailsBtn.onclick = handleDetails;
+    detailsBtn.onpointerdown = handleDetails;
+    detailsBtn.onmousedown = stopAll;
+    detailsBtn.onmouseup = stopAll;
+    detailsBtn.onpointerup = stopAll;
   }
 }
 
@@ -1836,25 +1939,77 @@ function showDetailsModal() {
 
   document.body.appendChild(modalEl);
 
+  ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu'].forEach(evt => {
+    modalEl.addEventListener(evt, (e) => {
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    }, { capture: true });
+  });
+
   const closeX = modalEl.querySelector("#cg-details-close-x") as HTMLElement | null;
   const closeBtn = modalEl.querySelector("#cg-details-close-btn") as HTMLElement | null;
   const reportBtn = modalEl.querySelector("#cg-details-report-btn") as HTMLElement | null;
 
-  if (closeX) closeX.onclick = (e) => { e.stopPropagation(); modalEl.remove(); };
-  if (closeBtn) closeBtn.onclick = (e) => { e.stopPropagation(); modalEl.remove(); };
+  const closeModal = (e: Event) => {
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    modalEl.remove();
+  };
+
+  if (closeX) {
+    closeX.onclick = closeModal;
+    closeX.onpointerdown = closeModal;
+  }
+  if (closeBtn) {
+    closeBtn.onclick = closeModal;
+    closeBtn.onpointerdown = closeModal;
+  }
   if (reportBtn) {
     reportBtn.onclick = (e) => {
       e.stopPropagation();
+      e.stopImmediatePropagation();
+      e.preventDefault();
       modalEl.remove();
-      const triggerBtn = document.querySelector("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") as HTMLButtonElement | null;
+      const shadow = document.getElementById("cyberguard-safety-bar-host")?.shadowRoot;
+      const triggerBtn = (shadow?.querySelector("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") ||
+        document.querySelector("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp")) as HTMLButtonElement | null;
       dispatchReportAction(triggerBtn);
+    };
+    reportBtn.onpointerdown = (e) => {
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      e.preventDefault();
     };
   }
 }
 
 // Unified action handler for instant single-click dispatch
 function handleActionClick(e: Event) {
-  const target = e.target as HTMLElement;
+  let target = e.target as HTMLElement;
+  if (e && (e as any).composedPath) {
+    try {
+      const path = (e as any).composedPath();
+      if (Array.isArray(path)) {
+        for (const n of path) {
+          if (n?.id === "cg-btn-initiate-ncrp" || n?.id === "cg-btn-retry-ncrp") {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            dispatchReportAction(n as HTMLButtonElement);
+            return;
+          }
+          if (n?.id === "cg-btn-details") {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            showDetailsModal();
+            return;
+          }
+        }
+      }
+    } catch {}
+  }
   if (!target) return;
   const reportBtn = target.closest("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") as HTMLButtonElement | null;
   if (reportBtn) {
@@ -1874,26 +2029,15 @@ function handleActionClick(e: Event) {
   }
 }
 
-// Bind in capturing phase on pointerdown, mousedown, and click for guaranteed zero-delay response
-document.addEventListener("pointerdown", (e) => {
-  const t = e.target as HTMLElement;
-  if (t?.closest("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp, #cg-btn-details")) {
-    handleActionClick(e);
-  }
-}, true);
-
-document.addEventListener("mousedown", (e) => {
-  const t = e.target as HTMLElement;
-  if (t?.closest("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp, #cg-btn-details")) {
-    handleActionClick(e);
-  }
-}, true);
-
-document.addEventListener("click", (e) => {
-  const t = e.target as HTMLElement;
-  if (t?.closest("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp, #cg-btn-details")) {
-    handleActionClick(e);
-  }
-}, true);
+// Bind in capturing phase on pointerdown, mousedown, and click for guaranteed zero-delay response and complete event isolation
+['pointerdown', 'mousedown', 'click', 'pointerup', 'mouseup', 'contextmenu'].forEach((evtType) => {
+  document.addEventListener(evtType, (e) => {
+    if (isCyberGuardElement(e.target as HTMLElement, e)) {
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      handleActionClick(e);
+    }
+  }, true);
+});
 }
 

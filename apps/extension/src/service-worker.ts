@@ -725,6 +725,7 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
       : threatType === "PHISHING_SCAM" ? "PHISHING_DETECTED"
       : threatType === "INAPPROPRIATE_CONTENT" ? "ADULT_CONTENT_DETECTED"
       : threatType === "ILLEGAL_BETTING" ? "ILLEGAL_BETTING"
+      : threatType === "PIRACY" ? "PIRACY_DETECTED"
       : "SUSPICIOUS_CONTENT_DETECTED";
     addSignal(session, signalType, event.confidence || 0.9, detail, event);
     if (threatType !== "SUSPICIOUS_SITE") {
@@ -787,6 +788,7 @@ function calculateSessionRisk(session: SecuritySession) {
   const hasPhishing = signals.some(s => s.type === "PHISHING_DETECTED");
   const hasAdultContent = signals.some(s => s.type === "ADULT_CONTENT_DETECTED");
   const hasSuspiciousContent = signals.some(s => s.type === "SUSPICIOUS_CONTENT_DETECTED");
+  const hasPiracy = signals.some(s => s.type === "PIRACY_DETECTED" || s.type === "PIRACY");
 
   if (hasMalware) {
     state = "WARNING";
@@ -800,6 +802,10 @@ function calculateSessionRisk(session: SecuritySession) {
     state = "WARNING";
     if (!session.category) session.category = "INAPPROPRIATE_CONTENT" as any;
     reasons.push("Adult/explicit content detected.");
+  } else if (hasPiracy) {
+    state = "WARNING";
+    session.category = "PIRACY" as any;
+    reasons.push("Prohibited copyright infringement and unauthorized media streaming/download platform detected.");
   } else if (hasSuspiciousContent) {
     state = "SUSPICIOUS";
     if (!session.category) session.category = "SUSPICIOUS_CONTENT" as any;
@@ -1809,17 +1815,25 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
   }
 
   const storageData = await new Promise((resolve) => chrome.storage.local.get(["userIdentity", "isOnboarded", "scannedCount"], resolve));
-  const userToken = (storageData as any).userIdentity || null;
+  const rawUserToken = (storageData as any).userIdentity || null;
   const isOnboarded = (storageData as any).isOnboarded || false;
 
   // Increment scanned count for popup UI
   const prevScanned = (storageData as any).scannedCount || 0;
   chrome.storage.local.set({ scannedCount: prevScanned + 1 });
 
-  if (!userToken || !userToken.email || !isOnboarded) {
+  if (!rawUserToken || !rawUserToken.email || !isOnboarded) {
     console.log("[CG-TRACE][ONBOARDING_REQUIRED] Scan skipped. Citizen Profile setup not complete.");
     return;
   }
+
+  // Ensure userToken is a string for API compatibility across all backend schemas
+  const userToken = typeof rawUserToken === "object" && rawUserToken !== null
+    ? (rawUserToken.email || JSON.stringify(rawUserToken))
+    : rawUserToken;
+
+  // Ensure documents array is always defined
+  if (!session.documents) session.documents = [];
 
   logTrace(session, "SCREENSHOT_START");
   let screenshotDataUrl: string | undefined = undefined;
@@ -1917,7 +1931,7 @@ async function triggerScan(session: SecuritySession, tab: chrome.tabs.Tab, force
   } catch (err: any) {
     logTrace(session, "ERROR", { stage: "API", error: err.message || String(err) });
     if (tab && tab.id) {
-      const hasLocalDetection = (session.category && session.category !== "UNKNOWN") ||
+      const hasLocalDetection = (session.category && session.category !== "UNKNOWN" && session.category !== "ANALYSIS_UNAVAILABLE") ||
         (session.threatSignals && session.threatSignals.length > 0) ||
         session.riskState === "WARNING" ||
         session.riskState === "CONFIRMED_THREAT" ||

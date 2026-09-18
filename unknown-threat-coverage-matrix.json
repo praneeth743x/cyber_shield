@@ -1,0 +1,66 @@
+[
+  {
+    "category": "PHISHING",
+    "description": "Unseen domain with brand urgency notice and cross-origin password submission",
+    "expected": "WARNING (PHISHING)",
+    "actual": "WARNING (PHISHING,PHISHING_SCAM)",
+    "status": "PASS",
+    "notes": "Risk Score: 0.96 | Categories: PHISHING,PHISHING_SCAM"
+  },
+  {
+    "category": "SCAM",
+    "description": "Unseen domain with \"You won ₹50,000\" prize and ₹99 payment form",
+    "expected": "WARNING (SCAM)",
+    "actual": "WARNING (SCAM,PHISHING_SCAM)",
+    "status": "PASS",
+    "notes": "Risk Score: 0.95 | Categories: SCAM,PHISHING_SCAM"
+  },
+  {
+    "category": "MALWARE",
+    "description": "Unseen domain with \"Disable Windows Defender\" and .exe download link",
+    "expected": "WARNING (MALWARE)",
+    "actual": "WARNING (PIRACY,MALWARE,MALWARE_DISTRIBUTION)",
+    "status": "PASS",
+    "notes": "Risk Score: 0.98 | Categories: PIRACY,MALWARE,MALWARE_DISTRIBUTION"
+  },
+  {
+    "category": "PIRACY",
+    "description": "Unseen domain with generic title serving 1080p Web-DL magnet torrent links",
+    "expected": "WARNING (PIRACY)",
+    "actual": "WARNING (PIRACY)",
+    "status": "PASS",
+    "notes": "Risk Score: 0.98 | Categories: PIRACY"
+  },
+  {
+    "category": "GAMBLING_BETTING",
+    "description": "Unseen domain with generic title (\"Royal Games\") and sportsbook / live roulette text + betting form",
+    "expected": "WARNING (ILLEGAL_BETTING)",
+    "actual": "WARNING (ILLEGAL_BETTING)",
+    "status": "PASS",
+    "notes": "Risk Score: 0.98 | Categories: ILLEGAL_BETTING"
+  },
+  {
+    "category": "CLICKJACKING",
+    "description": "Unseen domain with transparent high-z-index layer covering 100% of viewport",
+    "expected": "WARNING (UNAUTHORIZED_REDIRECT)",
+    "actual": "WARNING (UNAUTHORIZED_REDIRECT)",
+    "status": "PASS",
+    "notes": "Overlay Detected: true | Categories: UNAUTHORIZED_REDIRECT"
+  },
+  {
+    "category": "MALICIOUS_REDIRECTS",
+    "description": "Pre-click inspection of raw IP address navigation target without domain lookup",
+    "expected": "HIGH_RISK (isIpAddress=true)",
+    "actual": "HIGH_RISK (flags=isIpAddress,hasBettingOrScamKeywords)",
+    "status": "PASS",
+    "notes": "Reasons: Destination uses a raw IP address (198.51.100.24) instead of a verified domain.; Detected high-risk scam/gambling patterns: verify-kyc. | In-Page Warning Modal Rendered: true"
+  },
+  {
+    "category": "LEGITIMATE_UNKNOWN",
+    "description": "Clean documentation page on unknown domain with search form and technical text",
+    "expected": "SAFE (NONE)",
+    "actual": "SAFE (NONE)",
+    "status": "PASS",
+    "notes": "Risk Score: 0 | Zero False Positives Verified"
+  }
+]

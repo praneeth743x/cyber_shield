@@ -721,8 +721,9 @@ function generateSignals(session: SecuritySession, event: SecurityEvent) {
   if ((event.type as string) === "CONTENT_THREAT") {
     const threatType = event.context?.type || "SUSPICIOUS_CONTENT";
     const detail = event.context?.detail || "Content-level threat detected";
-    const signalType = threatType === "MALWARE_DISTRIBUTION" ? "MALWARE_DETECTED"
-      : threatType === "PHISHING_SCAM" ? "PHISHING_DETECTED"
+    const signalType = threatType === "MALWARE_DISTRIBUTION" || threatType === "MALWARE" ? "MALWARE_DETECTED"
+      : threatType === "PHISHING_SCAM" || threatType === "PHISHING" ? "PHISHING_DETECTED"
+      : threatType === "CRYPTO_DRAINER" ? "CRYPTO_DRAINER_DETECTED"
       : threatType === "INAPPROPRIATE_CONTENT" ? "ADULT_CONTENT_DETECTED"
       : threatType === "ILLEGAL_BETTING" ? "ILLEGAL_BETTING"
       : threatType === "PIRACY" ? "PIRACY_DETECTED"
@@ -786,6 +787,7 @@ function calculateSessionRisk(session: SecuritySession) {
   // Direct content-threat escalation (malware, phishing, adult, scam from local scanning)
   const hasMalware = signals.some(s => s.type === "MALWARE_DETECTED");
   const hasPhishing = signals.some(s => s.type === "PHISHING_DETECTED");
+  const hasCrypto = signals.some(s => s.type === "CRYPTO_DRAINER_DETECTED");
   const hasAdultContent = signals.some(s => s.type === "ADULT_CONTENT_DETECTED");
   const hasSuspiciousContent = signals.some(s => s.type === "SUSPICIOUS_CONTENT_DETECTED");
   const hasPiracy = signals.some(s => s.type === "PIRACY_DETECTED" || s.type === "PIRACY");
@@ -798,6 +800,10 @@ function calculateSessionRisk(session: SecuritySession) {
     state = "WARNING";
     if (!session.category) session.category = "PHISHING_SCAM" as any;
     reasons.push("Phishing or credential theft attempt detected.");
+  } else if (hasCrypto) {
+    state = "WARNING";
+    if (!session.category) session.category = "CRYPTO_DRAINER" as any;
+    reasons.push("Cryptocurrency seed phrase or private key theft detected.");
   } else if (hasAdultContent) {
     state = "WARNING";
     if (!session.category) session.category = "INAPPROPRIATE_CONTENT" as any;
@@ -984,6 +990,12 @@ chrome.webNavigation.onCommitted.addListener((details) => {
       if (bgSession) {
         bgSession.currentUrl = details.url;
         bgSession.lastUpdatedAt = Date.now();
+        bgSession.threatSignals = [];
+        bgSession.riskState = "UNKNOWN";
+        bgSession.riskScore = 0;
+        bgSession.category = "UNKNOWN";
+        bgSession.classification = "UNKNOWN";
+        bgSession.lastRedirectRisk = undefined;
       }
       return;
     }
@@ -1005,6 +1017,14 @@ chrome.webNavigation.onCommitted.addListener((details) => {
         context: { fromUrl: session.currentUrl, toUrl: details.url }
       });
       logTrace(session, "REDIRECT", { toUrl: details.url });
+    } else {
+      // Top-level document navigation: clear prior page-specific threat signals and reset threat state
+      session.threatSignals = [];
+      session.riskState = "UNKNOWN";
+      session.riskScore = 0;
+      session.category = "UNKNOWN";
+      session.classification = "UNKNOWN";
+      session.lastRedirectRisk = undefined;
     }
     
     const docId = "doc_" + Math.random().toString(36).substring(2, 10);
@@ -1104,16 +1124,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const tabId = sender.tab?.id;
   if (!tabId) return;
   
-  // If this is an explicit user report action or pre-click safety check from this tab, always accept and bind active tab!
-  if (message.type === "INITIATE_NCRP_REPORT" || message.type === "SUBMIT_REPORT" || message.type === "PREFLIGHT_RESOLVE_REDIRECT") {
+  const senderUrl = sender.tab?.url || "";
+  const isWebTab = senderUrl.startsWith("http://") || senderUrl.startsWith("https://");
+
+  // Only bind activeMonitoredTabId to real web tabs, never extension popups or internal pages
+  if ((message.type === "INITIATE_NCRP_REPORT" || message.type === "SUBMIT_REPORT") && isWebTab) {
     activeMonitoredTabId = tabId;
-  } else {
-    if (sender.tab?.active) {
-      activeMonitoredTabId = tabId;
-    } else if (activeMonitoredTabId !== null && tabId !== activeMonitoredTabId) {
-      console.log(`[CyberShield] IGNORE INACTIVE BACKGROUND TAB tab=${tabId}`);
-      return;
-    }
+  } else if (isWebTab && sender.tab?.active) {
+    activeMonitoredTabId = tabId;
+  } else if (activeMonitoredTabId !== null && tabId !== activeMonitoredTabId && !message.type.startsWith("PREFLIGHT")) {
+    console.log(`[CyberShield] IGNORE INACTIVE BACKGROUND TAB tab=${tabId}`);
+    return;
   }
   
   let session = sessions.get(tabId);
@@ -1200,32 +1221,53 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       };
       appendEvent(session, evt);
 
-      if (snapshot.detectedCategories?.includes("PIRACY")) {
-        addSignal(session, "PIRACY_DETECTED", snapshot.localRiskScore || 0.98, "Autonomous whole-page scanner: Prohibited copyright infringement / piracy streaming platform.", evt);
-      }
-      if (snapshot.detectedCategories?.includes("ILLEGAL_BETTING")) {
-        addSignal(session, "ILLEGAL_BETTING", snapshot.localRiskScore || 0.98, "Autonomous whole-page scanner: Illegal betting / gambling platform.", evt);
-      }
-      if (snapshot.detectedCategories?.includes("MALWARE_DISTRIBUTION")) {
-        addSignal(session, "MALWARE_DETECTED", snapshot.localRiskScore || 0.95, "Autonomous whole-page scanner: Deceptive install / download prompt.", evt);
-      }
-      if (snapshot.detectedCategories?.includes("PHISHING_SCAM")) {
-        addSignal(session, "PHISHING_DETECTED", snapshot.localRiskScore || 0.94, "Autonomous whole-page scanner: Phishing credential harvesting attempt.", evt);
-      }
-      if (snapshot.detectedCategories?.includes("INAPPROPRIATE_CONTENT")) {
-        addSignal(session, "ADULT_CONTENT_DETECTED", snapshot.localRiskScore || 0.95, "Autonomous whole-page scanner: Inappropriate / adult content.", evt);
-      }
-      if (snapshot.detectedCategories?.includes("UNAUTHORIZED_REDIRECT")) {
-        addSignal(session, "MULTIPLE_REDIRECTS", snapshot.localRiskScore || 0.95, "Autonomous whole-page scanner: Redirection trap or clickjacking overlay.", evt);
-      }
-      if (snapshot.overlay?.overlayDetected) {
-        addSignal(session, "INVISIBLE_OVERLAY", 0.98, "Autonomous whole-page scanner: Fullscreen or transparent clickjacking overlay detected.", evt);
-      }
+      const hasDetectedThreats = Array.isArray(snapshot.detectedCategories) && snapshot.detectedCategories.length > 0;
+      const isCleanPage = !hasDetectedThreats && (!snapshot.localRiskScore || snapshot.localRiskScore < 0.40);
 
-      calculateSessionRisk(session);
+      if (isCleanPage) {
+        session.threatSignals = [];
+        session.riskState = "SAFE";
+        session.classification = "SAFE";
+        session.riskScore = 0;
+        session.category = "SAFE" as any;
+        chrome.tabs.sendMessage(session.tabId, {
+          type: "STATE_UPDATE",
+          sessionId: session.sessionId,
+          riskState: "SAFE",
+          result: {
+            category: "SAFE",
+            confidence: 0.99,
+            signals: [{ description: "Autonomous Whole-Page Scan: No threat indicators detected." }]
+          }
+        }).catch(() => {});
+      } else {
+        if (snapshot.detectedCategories?.includes("PIRACY")) {
+          addSignal(session, "PIRACY_DETECTED", snapshot.localRiskScore || 0.98, "Autonomous whole-page scanner: Prohibited copyright infringement / piracy streaming platform.", evt);
+        }
+        if (snapshot.detectedCategories?.includes("ILLEGAL_BETTING")) {
+          addSignal(session, "ILLEGAL_BETTING", snapshot.localRiskScore || 0.98, "Autonomous whole-page scanner: Illegal betting / gambling platform.", evt);
+        }
+        if (snapshot.detectedCategories?.includes("MALWARE_DISTRIBUTION")) {
+          addSignal(session, "MALWARE_DETECTED", snapshot.localRiskScore || 0.95, "Autonomous whole-page scanner: Deceptive install / download prompt.", evt);
+        }
+        if (snapshot.detectedCategories?.includes("PHISHING_SCAM")) {
+          addSignal(session, "PHISHING_DETECTED", snapshot.localRiskScore || 0.94, "Autonomous whole-page scanner: Phishing credential harvesting attempt.", evt);
+        }
+        if (snapshot.detectedCategories?.includes("INAPPROPRIATE_CONTENT")) {
+          addSignal(session, "ADULT_CONTENT_DETECTED", snapshot.localRiskScore || 0.95, "Autonomous whole-page scanner: Inappropriate / adult content.", evt);
+        }
+        if (snapshot.detectedCategories?.includes("UNAUTHORIZED_REDIRECT")) {
+          addSignal(session, "MULTIPLE_REDIRECTS", snapshot.localRiskScore || 0.95, "Autonomous whole-page scanner: Redirection trap or clickjacking overlay.", evt);
+        }
+        if (snapshot.overlay?.overlayDetected) {
+          addSignal(session, "INVISIBLE_OVERLAY", 0.98, "Autonomous whole-page scanner: Fullscreen or transparent clickjacking overlay detected.", evt);
+        }
 
-      if (message.triggerScan && sender.tab) {
-        triggerScan(session, sender.tab);
+        calculateSessionRisk(session);
+
+        if (message.triggerScan && sender.tab) {
+          triggerScan(session, sender.tab);
+        }
       }
     }
     sendResponse({ success: true });

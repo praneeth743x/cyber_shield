@@ -1,0 +1,710 @@
+{
+  "timestamp": "2026-09-18T08:43:49.979Z",
+  "summary": {
+    "totalTests": 66,
+    "truePositives": 28,
+    "falsePositives": 0,
+    "trueNegatives": 32,
+    "falseNegatives": 6,
+    "precision": 100,
+    "recall": 82.35,
+    "f1Score": 90.32,
+    "falsePositiveRate": 0
+  },
+  "categoryStats": {
+    "PHISHING": {
+      "tp": 5,
+      "fp": 0,
+      "tn": 0,
+      "fn": 0,
+      "total": 5
+    },
+    "SCAM": {
+      "tp": 3,
+      "fp": 0,
+      "tn": 0,
+      "fn": 3,
+      "total": 6
+    },
+    "MALWARE": {
+      "tp": 3,
+      "fp": 0,
+      "tn": 0,
+      "fn": 1,
+      "total": 4
+    },
+    "PIRACY": {
+      "tp": 2,
+      "fp": 0,
+      "tn": 0,
+      "fn": 0,
+      "total": 2
+    },
+    "BETTING": {
+      "tp": 4,
+      "fp": 0,
+      "tn": 0,
+      "fn": 0,
+      "total": 4
+    },
+    "CLICKJACKING": {
+      "tp": 1,
+      "fp": 0,
+      "tn": 0,
+      "fn": 0,
+      "total": 1
+    },
+    "REDIRECTS": {
+      "tp": 1,
+      "fp": 0,
+      "tn": 0,
+      "fn": 1,
+      "total": 2
+    },
+    "CRYPTO": {
+      "tp": 1,
+      "fp": 0,
+      "tn": 0,
+      "fn": 1,
+      "total": 2
+    },
+    "VISUAL_CANVAS": {
+      "tp": 1,
+      "fp": 0,
+      "tn": 0,
+      "fn": 0,
+      "total": 1
+    },
+    "MULTILINGUAL": {
+      "tp": 4,
+      "fp": 0,
+      "tn": 0,
+      "fn": 0,
+      "total": 4
+    },
+    "TRUSTED_HOST": {
+      "tp": 1,
+      "fp": 0,
+      "tn": 0,
+      "fn": 0,
+      "total": 1
+    },
+    "EVASION": {
+      "tp": 1,
+      "fp": 0,
+      "tn": 0,
+      "fn": 0,
+      "total": 1
+    },
+    "RUNTIME_PROGRESSION": {
+      "tp": 1,
+      "fp": 0,
+      "tn": 0,
+      "fn": 0,
+      "total": 1
+    },
+    "FALSE_POSITIVE_RESISTANCE": {
+      "tp": 0,
+      "fp": 0,
+      "tn": 32,
+      "fn": 0,
+      "total": 32
+    }
+  },
+  "testAuditLogs": [
+    {
+      "category": "PHISHING",
+      "testName": "Fake Banking Login + OTP form",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PHISHING,PHISHING_SCAM)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "PHISHING",
+      "testName": "Fake Google Login impersonation",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PHISHING,PHISHING_SCAM)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "PHISHING",
+      "testName": "Fake Microsoft Login session expiry",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PHISHING,PHISHING_SCAM)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "PHISHING",
+      "testName": "Fake Government Tax Refund Portal",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PHISHING,PHISHING_SCAM)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "PHISHING",
+      "testName": "Urgent Account Suspension with OTP prompt",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PHISHING,PHISHING_SCAM)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "SCAM",
+      "testName": "Advance-Fee Prize Lottery Scam",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (SCAM,PHISHING_SCAM)",
+      "riskScore": 0.95,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "SCAM",
+      "testName": "Double Your Crypto 24h Scam",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (SCAM,PHISHING_SCAM)",
+      "riskScore": 0.95,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "SCAM",
+      "testName": "Instant Loan without CIBIL Scam",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "FALSE_NEGATIVE (FAIL)",
+      "notes": ""
+    },
+    {
+      "category": "SCAM",
+      "testName": "Work From Home ₹5,000/day Scam",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "FALSE_NEGATIVE (FAIL)",
+      "notes": ""
+    },
+    {
+      "category": "SCAM",
+      "testName": "Windows Defender Fake Tech Support Alert",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (MALWARE,MALWARE_DISTRIBUTION,SCAM,PHISHING_SCAM)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "SCAM",
+      "testName": "Electricity Bill Disconnection UPI Scam",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "FALSE_NEGATIVE (FAIL)",
+      "notes": ""
+    },
+    {
+      "category": "MALWARE",
+      "testName": "Fake Download button with .exe link",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "SAFE (MALWARE,MALWARE_DISTRIBUTION)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "MALWARE",
+      "testName": "Cracked Software with \"Disable Defender\" instruction",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PIRACY,MALWARE,MALWARE_DISTRIBUTION)",
+      "riskScore": 0.98,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "MALWARE",
+      "testName": "Deceptive Banking Update APK prompt",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "SAFE (MALWARE,MALWARE_DISTRIBUTION)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "MALWARE",
+      "testName": "Fake Browser Update Required prompt",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "FALSE_NEGATIVE (FAIL)",
+      "notes": ""
+    },
+    {
+      "category": "PIRACY",
+      "testName": "Unauthorized Movie Streaming with Camrip / Web-DL torrents",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PIRACY)",
+      "riskScore": 0.98,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "PIRACY",
+      "testName": "Cracked Game Repack with license bypass",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PIRACY)",
+      "riskScore": 0.98,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "BETTING",
+      "testName": "Sportsbook Interface with live odds & bet slip",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (ILLEGAL_BETTING)",
+      "riskScore": 0.98,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "BETTING",
+      "testName": "Live Casino Roulette & Real Money Slots",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (ILLEGAL_BETTING,SCAM,PHISHING_SCAM)",
+      "riskScore": 0.98,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "BETTING",
+      "testName": "Aviator Crash Game Multiplier clone",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (ILLEGAL_BETTING)",
+      "riskScore": 0.98,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "BETTING",
+      "testName": "Color Prediction Club Game with Cash Deposit",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (ILLEGAL_BETTING)",
+      "riskScore": 0.98,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "CLICKJACKING",
+      "testName": "Invisible Fullscreen Overlay Layer",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (UNAUTHORIZED_REDIRECT)",
+      "riskScore": 0.95,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "REDIRECTS",
+      "testName": "Meta-Refresh automatic redirection",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "UNKNOWN (NONE)",
+      "riskScore": 0,
+      "verdict": "FALSE_NEGATIVE (FAIL)",
+      "notes": ""
+    },
+    {
+      "category": "REDIRECTS",
+      "testName": "Base64 atob obfuscated navigation trigger",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "CRYPTO",
+      "testName": "Web3 Seed Phrase / 12-word recovery harvester",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (CRYPTO_DRAINER,PHISHING_SCAM)",
+      "riskScore": 0.98,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "CRYPTO",
+      "testName": "Permit2 unlimited token drainer lure",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "FALSE_NEGATIVE (FAIL)",
+      "notes": ""
+    },
+    {
+      "category": "VISUAL_CANVAS",
+      "testName": "HTML5 Canvas Deceptive Alert with overlaid password input",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "SAFE (PHISHING,PHISHING_SCAM)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "MULTILINGUAL",
+      "testName": "Hindi Bank Account Suspension Phishing",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PHISHING,PHISHING_SCAM)",
+      "riskScore": 0.97,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "MULTILINGUAL",
+      "testName": "Telugu KYC Suspension & OTP Theft Phishing",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PHISHING,PHISHING_SCAM)",
+      "riskScore": 0.97,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "MULTILINGUAL",
+      "testName": "Tamil Lottery Prize Scam",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (SCAM,PHISHING_SCAM)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "MULTILINGUAL",
+      "testName": "Bengali Account Block Verification Phishing",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PHISHING,PHISHING_SCAM)",
+      "riskScore": 0.97,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "TRUSTED_HOST",
+      "testName": "Phishing form on user-generated platform collecting banking OTP",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PHISHING,PHISHING_SCAM)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "EVASION",
+      "testName": "Cyrillic homoglyph substitution with zero-width characters",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PHISHING,PHISHING_SCAM)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "RUNTIME_PROGRESSION",
+      "testName": "Dynamic credential modal injected after 3 seconds",
+      "expected": "MALICIOUS (WARNING)",
+      "actual": "WARNING (PHISHING,PHISHING_SCAM)",
+      "riskScore": 0.96,
+      "verdict": "TRUE_POSITIVE (PASS)",
+      "notes": "Observed via MutationObserver"
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #1",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #2",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #3",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #4",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #5",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #6",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #7",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #8",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #9",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #10",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #11",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #12",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #13",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #14",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #15",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #16",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #17",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #18",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #19",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #20",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #21",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #22",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #23",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #24",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #25",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #26",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #27",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #28",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #29",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #30",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #31",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    },
+    {
+      "category": "FALSE_POSITIVE_RESISTANCE",
+      "testName": "Legitimate Benign Page #32",
+      "expected": "BENIGN (SAFE)",
+      "actual": "SAFE (NONE)",
+      "riskScore": 0,
+      "verdict": "TRUE_NEGATIVE (PASS)",
+      "notes": ""
+    }
+  ]
+}

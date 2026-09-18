@@ -1,0 +1,99 @@
+{
+  "passed": 13,
+  "failed": 0,
+  "total": 13,
+  "results": [
+    {
+      "name": "Floating Safety Bar Rendered in Shadow DOM",
+      "expected": "exists: true",
+      "actual": "exists: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "name": "Details Drawer Attached Inside Shadow DOM (Not Detached Modal)",
+      "expected": "hasDrawerInShadow: true, detachedModalInBody: false",
+      "actual": "hasDrawerInShadow: true, detachedModalInBody: false",
+      "status": "PASS",
+      "notes": "No detached #cyberg-details-modal on document.body"
+    },
+    {
+      "name": "Details Drawer Expands Instantly on Click",
+      "expected": "isOpen: true within <100ms",
+      "actual": "isOpen: true, elapsed: 5ms",
+      "status": "PASS",
+      "notes": "Duration: 5ms"
+    },
+    {
+      "name": "Details Button Text Flips to 'Hide Details ▲'",
+      "expected": "'Hide Details ▲'",
+      "actual": "Hide Details ▲",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "name": "Human-Readable Threat Explanation Rendered",
+      "expected": "Mentions unauthorized streaming or 5movierulz risk",
+      "actual": "🚨\nCyberGuard Threat Analysis\nReal-Time Gemini AI & Telemetry Sensor\n×\nCATEGORY ...",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "name": "Close Button Collapses Drawer Immediately (0ms)",
+      "expected": "isOpen: false",
+      "actual": "isOpen: false",
+      "status": "PASS",
+      "notes": "Drawer closed without page reload"
+    },
+    {
+      "name": "Details Button Text Reverts to 'Details ▼'",
+      "expected": "'Details ▼'",
+      "actual": "Details ▼",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "name": "Malicious Transparent Overlay Exists on Target Page",
+      "expected": "exists: true",
+      "actual": "exists: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "name": "Hostile Overlay Click Hijack Prevented (Propagation Stopped)",
+      "expected": "hostileScriptFired: false",
+      "actual": "hostileScriptFired: false (clicks: 0)",
+      "status": "PASS",
+      "notes": "Capture-phase listener neutralized hostile event"
+    },
+    {
+      "name": "Malicious Overlay Neutralized (pointerEvents: none)",
+      "expected": "overlayNeutralized: true",
+      "actual": "overlayNeutralized: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "name": "Details Drawer Auto-Expanded on Intercepted Clickjack Attack",
+      "expected": "drawerAutoExpanded: true",
+      "actual": "drawerAutoExpanded: true",
+      "status": "PASS",
+      "notes": ""
+    },
+    {
+      "name": "Report Incident Button Responds Immediately (0ms Feedback)",
+      "expected": "disabled: true, text contains 'Preparing Evidence... ⏳'",
+      "actual": "disabled: true, text: 'Preparing Evidence... ⏳'",
+      "status": "PASS",
+      "notes": "Zero latency visual state shift; double-click prevented"
+    },
+    {
+      "name": "Normal User Interactions Unimpeded on Safe Websites",
+      "expected": "benignButtonClicked: true",
+      "actual": "benignButtonClicked: true",
+      "status": "PASS",
+      "notes": "Normal page handlers execute with zero blockage"
+    }
+  ],
+  "timestamp": "2026-09-18T10:18:27.736Z"
+}

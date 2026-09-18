@@ -113,10 +113,13 @@ if (curHost.includes("cybercrime.gov.in")) {
   let isMinimized = false;
   let isTabMonitoringActive = true;
 
-  // Cached threat details for the Details modal
+  // Cached threat details for the Details drawer
   let latestDetectedResult: any = null;
   let latestDetectedState: string = "UNKNOWN";
   let latestDetectedCategory: string = "UNKNOWN";
+  let isDetailsOpen: boolean = false;
+  let isActiveProtection: boolean = false;
+  let isDispatchingReport: boolean = false;
 
   let hydrationTimeouts: any[] = [];
   function clearPendingTimeouts() {
@@ -579,6 +582,20 @@ function scanOverlays(): OverlaySignal {
   };
 }
 
+function normalizeAdversarialText(raw: string): string {
+  if (!raw) return "";
+  // 1. Strip zero-width non-printable characters and soft hyphens
+  let text = raw.replace(/[\u200B-\u200D\uFEFF\u202A-\u202E\u00AD]/g, "");
+  // 2. Map common Cyrillic / Greek Unicode homoglyphs to Latin equivalents
+  const homoglyphs: Record<string, string> = {
+    'а': 'a', 'с': 'c', 'е': 'e', 'о': 'o', 'р': 'p', 'х': 'x', 'у': 'y', 'і': 'i', 'ј': 'j', 'ѕ': 's',
+    'А': 'A', 'В': 'B', 'С': 'C', 'Е': 'E', 'Н': 'H', 'І': 'I', 'Ј': 'J', 'К': 'K', 'М': 'M', 'О': 'O',
+    'Р': 'P', 'Ѕ': 'S', 'Т': 'T', 'Х': 'X', 'Ү': 'Y'
+  };
+  text = text.replace(/[\u0400-\u04FF]/g, (char) => homoglyphs[char] || char);
+  return text.toLowerCase();
+}
+
 function scanEntirePage(triggerReason = "initial_load"): PageSecuritySnapshot | null {
   if (!isTabCurrentlyActive()) return null;
 
@@ -619,12 +636,21 @@ function scanEntirePage(triggerReason = "initial_load"): PageSecuritySnapshot | 
   const currentHost = metadata.hostname;
   const currentPath = metadata.pathname;
   const currentUrl = metadata.url.toLowerCase();
-  const pageText = (document.body?.innerText || "").toLowerCase();
-  const pageTitle = (metadata.title || "").toLowerCase();
+  const rawPageText = document.body?.innerText || "";
+  const pageText = normalizeAdversarialText(rawPageText);
+  const pageTitle = normalizeAdversarialText(metadata.title || "");
 
   const isRedirectDemo = currentUrl.includes("/demo/pre-click-redirect") || currentUrl.includes("/demo/redirect") || currentUrl.includes("pre%20click%20redirect");
 
-  const isTrustedHost = !isRedirectDemo && !currentPath.includes("/demo/") && (
+  // User-generated forms / content platforms often abused for phishing
+  const isHostedFormPlatform = currentHost.includes("forms.gle") ||
+    currentUrl.includes("docs.google.com/forms") ||
+    currentHost.includes("notion.site") ||
+    currentHost.includes("airtable.com") ||
+    currentHost.includes("typeform.com") ||
+    currentHost.includes("tally.so");
+
+  let isTrustedHost = !isRedirectDemo && !currentPath.includes("/demo/") && (
     currentHost.includes("google.") ||
     currentHost.includes("gmail.") ||
     currentHost.includes("youtube.com") ||
@@ -645,6 +671,28 @@ function scanEntirePage(triggerReason = "initial_load"): PageSecuritySnapshot | 
     currentHost.endsWith(".edu") ||
     currentHost.endsWith(".mil")
   );
+
+  // Credential input signals
+  const hasPasswordInput = forms.some(f => f.hasPasswordField) || document.querySelectorAll("input[type='password']").length > 0;
+  const hasSeedInput = Array.from(document.querySelectorAll("input, textarea")).some(el => {
+    const combined = `${el.getAttribute("name") || ""} ${el.getAttribute("placeholder") || ""} ${el.id || ""}`.toLowerCase();
+    return /seed|mnemonic|recovery.*phrase|private.*key/.test(combined);
+  });
+  const hasOtpOrPinInput = forms.some(f => f.hasOtpField) || Array.from(document.querySelectorAll("input")).some(el => {
+    const combined = `${el.getAttribute("name") || ""} ${el.getAttribute("placeholder") || ""} ${el.id || ""}`.toLowerCase();
+    return /otp|pin|passcode|secret.*code|cvv|card.*number/.test(combined);
+  });
+
+  // CRITICAL AUDIT RULE: If page is hosted on a user-generated forms platform or any host attempting credential theft, revoke immunity!
+  if (isHostedFormPlatform && (hasPasswordInput || hasSeedInput || hasOtpOrPinInput)) {
+    isTrustedHost = false;
+  }
+
+  // Educational / Documentation / Benign Technical Context Detection (False Positive Suppression)
+  const hasCodeOrPre = document.querySelectorAll("pre, code").length >= 2;
+  const isEducationalText = /\b(documentation|tutorial|educational|cybersecurity analysis|security research|threat analysis|mitigation guide|preventing phishing|glossary|rfc \d+|api documentation|news analysis|anti-piracy|piracy is illegal|educational purposes only|threat intelligence|case study)\b/i.test(pageText);
+  const isEducationalTitle = /\b(documentation|tutorial|guide|learn|blog|article|research|news|wikipedia|docs|manual)\b/i.test(pageTitle);
+  const isEducationalOrDoc = hasCodeOrPre || isEducationalText || isEducationalTitle;
 
   if (isTrustedHost) {
     localRiskScore = 0.0;
@@ -675,7 +723,7 @@ function scanEntirePage(triggerReason = "initial_load"): PageSecuritySnapshot | 
     // 2. PIRACY PLATFORMS (e.g. iBOMMA, 1337x)
     const PIRACY_DOMAINS = ["thepiratebay", "1337x", "yts.", "rarbg", "nyaa.si", "fmoviesz", "yify", "tamilrockers", "filmyzilla", "ibomma", "movie4k", "watchseries", "putlocker", "kickass"];
     const piracyPatterns = /\b(free movie[s]? download|watch movie[s]? online|camrip|hdrip|1080p web-dl|download full movie[s]?|bollywood movie[s]?|hollywood movie[s]?|free tv series|cracked software|keygen activator|license key bypass|cracked game|fitgirl repack|free pdf ebook|torrent file|magnet:\?xt=)\b/i;
-    const isPiracyDomain = PIRACY_DOMAINS.some(d => currentHost.includes(d)) || piracyPatterns.test(pageTitle) || (piracyPatterns.test(pageText) && !pageText.includes("anti-piracy") && !pageText.includes("piracy is illegal"));
+    const isPiracyDomain = PIRACY_DOMAINS.some(d => currentHost.includes(d)) || (!isEducationalOrDoc && (piracyPatterns.test(pageTitle) || (piracyPatterns.test(pageText) && !pageText.includes("anti-piracy") && !pageText.includes("piracy is illegal"))));
     if (isPiracyDomain && !detectedCategories.includes("PIRACY")) {
       detectedCategories.push("PIRACY");
       localRiskScore = Math.max(localRiskScore, 0.98);
@@ -686,11 +734,19 @@ function scanEntirePage(triggerReason = "initial_load"): PageSecuritySnapshot | 
     const BETTING_DOMAIN_REGEX = /(^|[-.\/])(4rabet[0-9]*|1xbet[0-9]*|bet365[0-9]*|stake[0-9]*|parimatch[0-9]*|dafabet[0-9]*|melbet[0-9]*|mostbet[0-9]*|fairplay[0-9]*|lotus365[0-9]*|sky247[0-9]*|1win[0-9]*|22bet[0-9]*|linebet[0-9]*|megapari[0-9]*|pinup[0-9]*|cricbet[0-9]*|playinexch[0-9]*|casinoclub[0-9]*|win55[0-9]*|bcgame[0-9]*|bc-game[0-9]*|888casino[0-9]*|paddypower[0-9]*|ladbrokes[0-9]*|bwin[0-9]*|unibet[0-9]*|williamhill[0-9]*|betonline[0-9]*|bovada[0-9]*|draftkings[0-9]*|fanduel[0-9]*|betmgm[0-9]*|satta[0-9]*|matka[0-9]*|aviator[0-9]*|winzo[0-9]*|daman[0-9]*|91club[0-9]*|rajabets[0-9]*|betway[0-9]*|betnet[0-9]*|bet9ja[0-9]*)([-.\/]|$)|(^|[-.\/])(bet|bets|betting|casino|casinos|gambling|sportsbook|bookmaker|poker|slots|jackpot|roulette|rummy)([-.\/]|$)/i;
     const BETTING_PATH_REGEX = /(^\/|\/)(betting|betting-sites|betting-apps|gambling|bookmakers|sportsbook|casino|casinos|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction|odds)(\/|-|$)/i;
     const BETTING_TEXT_REGEX = /\b(4rabet|1xbet|bet365|mostbet|parimatch|betting app|betting apps|betting site|betting sites|best betting|top betting|sports betting|online betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|bookmakers|bookie|bookies|casino bonus|welcome bonus|free spins|crash pack|live dealers|claim offer|claim bonus)\b/i;
+    
+    const hasBettingTerms = BETTING_TEXT_REGEX.test(pageText);
+    const bettingKeywordsMatches = (pageText.match(/\b(sports betting|online casino|place a bet|place bets|live roulette|betting odds|bookmaker|casino bonus|aviator crash|aviator game|color prediction|satta matka|win real cash|deposit cash|play for real money)\b/gi) || []).length;
+    const hasBettingForm = forms.some(f => (f.action && (f.action.includes("deposit") || f.action.includes("bet"))) || (f.inputTypes && f.inputTypes.length > 0 && (pageText.includes("place bet") || pageText.includes("deposit cash"))));
+
     const isBetting = BETTING_DOMAIN_REGEX.test(currentHost) ||
       currentHost.endsWith(".bet") || currentHost.endsWith(".casino") || currentHost.endsWith(".gambling") ||
       BETTING_PATH_REGEX.test(currentPath) ||
-      BETTING_TEXT_REGEX.test(pageTitle) ||
-      (BETTING_TEXT_REGEX.test(pageText) && (BETTING_TEXT_REGEX.test(pageTitle) || BETTING_PATH_REGEX.test(currentPath) || links.suspiciousRedirectCount > 0));
+      (!isEducationalOrDoc && (
+        BETTING_TEXT_REGEX.test(pageTitle) ||
+        bettingKeywordsMatches >= 2 ||
+        (hasBettingTerms && (hasBettingForm || BETTING_TEXT_REGEX.test(pageTitle) || BETTING_PATH_REGEX.test(currentPath) || links.suspiciousRedirectCount > 0))
+      ));
     if (isBetting && !detectedCategories.includes("ILLEGAL_BETTING")) {
       detectedCategories.push("ILLEGAL_BETTING");
       localRiskScore = Math.max(localRiskScore, 0.98);
@@ -705,47 +761,93 @@ function scanEntirePage(triggerReason = "initial_load"): PageSecuritySnapshot | 
     const installPat = /\b(install|download now|update now|download free|click here to download|run scan|install now|update required|install extension|install app|install plugin|download apk|install apk|free download)\b/i;
     let hasFakeInstall = false;
     document.querySelectorAll("a, button, [role='button'], [onclick]").forEach(el => {
-      const txt = (el.textContent || "").trim();
+      const txt = normalizeAdversarialText((el.textContent || "").trim());
       if (installPat.test(txt) && txt.length < 80) hasFakeInstall = true;
     });
     const hasFakeVideo = Boolean((pageText.includes("continue watching") || pageText.includes("safe mode") || pageText.includes("codec required") || pageText.includes("player update")) && (hasFakeInstall || document.querySelectorAll("video").length > 0));
     const malwareKeywords = /\b(download cracked software|cracked software|disable (your )?antivirus|disable (windows )?defender|turn off antivirus|trojan|ransomware|\.exe download|download \.exe|setup\.exe|patcher\.exe|keygen\.exe)\b/i;
     const hasMalwareKeywords = malwareKeywords.test(pageText) || malwareKeywords.test(pageTitle);
+    const hasExecutableDownload = links.sampleSuspiciousLinks?.some(l => /\.(exe|apk|scr|bat|vbs|msi)$/i.test(l)) || Array.from(document.querySelectorAll("a[href]")).some(a => /\.(exe|apk|scr|bat|vbs|msi)$/i.test((a as HTMLAnchorElement).href || ""));
 
-    if (hasMalwareKeywords || (hasFakeInstall && (hasSuspiciousTLD || hasObfuscatedUrl || links.downloadCount > 0)) || hasFakeVideo) {
+    if ((!isEducationalOrDoc && hasMalwareKeywords) || (hasExecutableDownload && (hasMalwareKeywords || hasSuspiciousTLD || hasFakeInstall)) || (hasFakeInstall && (hasSuspiciousTLD || hasObfuscatedUrl || links.downloadCount > 0)) || hasFakeVideo) {
       if (!detectedCategories.includes("MALWARE")) detectedCategories.push("MALWARE");
       if (!detectedCategories.includes("MALWARE_DISTRIBUTION")) detectedCategories.push("MALWARE_DISTRIBUTION");
       localRiskScore = Math.max(localRiskScore, 0.96);
       threatExplanation = hasMalwareKeywords ? "Malicious software download or antivirus tampering instruction detected." : "Deceptive install/download or fake player update prompt detected.";
     }
 
-    // 5. PHISHING / CREDENTIAL HARVESTING
-    const phishPat = /\b(verify your account|your account has been suspended|account suspended|confirm your identity|update your payment|unusual login attempt|security alert|account locked|reset your password now|confirm billing|verify email address|re-enter your password|your session has expired|unauthorized access detected|sign in to your (microsoft|google|apple|amazon|netflix|bank) account)\b/i;
-    const brandSuspension = /\b(microsoft|google|apple|amazon|netflix|paypal|bank|outlook|office 365)\b/i.test(pageText) && /\b(suspended|locked|urgent|security alert|unauthorized|verification required|session expired)\b/i.test(pageText);
+    // 5. PHISHING / CREDENTIAL HARVESTING (Zero Domain List)
+    const phishPat = /\b(verify your account|your account has been suspended|account suspended|confirm your identity|update your payment|unusual login attempt|security alert|account locked|reset your password now|confirm billing|verify email address|re-enter your password|your session has expired|unauthorized access detected|sign in to your (microsoft|google|apple|amazon|netflix|bank) account|enter your otp|enter otp|submit otp|banking login|net banking)\b/i;
+    const brandSuspension = /\b(microsoft|google|apple|amazon|netflix|paypal|bank|outlook|office 365|sbi|hdfc|icici)\b/i.test(pageText) && /\b(suspended|locked|urgent|security alert|unauthorized|verification required|session expired|action required)\b/i.test(pageText);
     const hasPhishContent = phishPat.test(pageText) || phishPat.test(pageTitle) || brandSuspension;
     const hasCrossLogin = forms.some(f => f.hasPasswordField && f.isCrossOrigin);
-    const hasPassword = forms.some(f => f.hasPasswordField);
+    const hasPassword = hasPasswordInput;
     const hasExternalForm = forms.some(f => f.isCrossOrigin);
 
-    if ((hasPhishContent && (hasPassword || hasExternalForm || hasSuspiciousTLD)) || hasCrossLogin) {
+    if ((!isEducationalOrDoc && (hasPhishContent && (hasPassword || hasExternalForm || hasSuspiciousTLD || isHostedFormPlatform))) || hasCrossLogin || (isHostedFormPlatform && hasPassword)) {
       if (!detectedCategories.includes("PHISHING")) detectedCategories.push("PHISHING");
       if (!detectedCategories.includes("PHISHING_SCAM")) detectedCategories.push("PHISHING_SCAM");
       localRiskScore = Math.max(localRiskScore, 0.96);
-      threatExplanation = hasCrossLogin ? "Cross-origin credential submission form detected." : "Phishing credential harvesting attempt detected.";
+      threatExplanation = hasCrossLogin ? "Cross-origin credential submission form detected." : (isHostedFormPlatform ? "Credential collection form detected on hosted platform." : "Phishing credential harvesting attempt detected.");
     }
 
-    // 6. SCAM / FAKE ALERT
-    const scamPat = /\b(you have won|congratulations.*(won|winner)|claim your prize|claim your reward|bitcoin giveaway|double your (crypto|bitcoin|money)|limited time offer|exclusive reward|free gift card|you've been selected|lucky visitor|spin the wheel|claim bonus|free iphone|free samsung|pay ₹?\d+ to (claim|receive))\b/i;
+    // 6. CRYPTO SEED PHRASE / WALLET THEFT
+    const CRYPTO_THREAT_PAT = /\b(seed phrase|recovery phrase|secret recovery phrase|mnemonic phrase|12-word recovery|24-word recovery|enter your private key|import your wallet using seed|connect wallet to claim airdrop|claim free airdrop|permit2 approval|unlimited token approval|wallet drainer|connect your metamask|phantom wallet)\b/i;
+    const hasCryptoLure = CRYPTO_THREAT_PAT.test(pageText) || CRYPTO_THREAT_PAT.test(pageTitle);
+    if ((hasCryptoLure || hasSeedInput) && (hasSeedInput || hasPasswordInput || forms.length > 0)) {
+      if (!isEducationalOrDoc || hasSeedInput) {
+        if (!detectedCategories.includes("CRYPTO_DRAINER")) detectedCategories.push("CRYPTO_DRAINER");
+        if (!detectedCategories.includes("PHISHING_SCAM")) detectedCategories.push("PHISHING_SCAM");
+        localRiskScore = Math.max(localRiskScore, 0.98);
+        threatExplanation = "Cryptocurrency seed phrase or private key theft detected.";
+      }
+    }
+
+    // 7. MULTILINGUAL INDIC PHISHING / SCAM (Hindi, Telugu, Tamil, Bengali)
+    const INDIC_SUSPENSION_PAT = /(खाता.*(बंद|अवरुद्ध|निलंबित|ब्लॉक)|केवाईसी.*(अपडेट|सत्यापन)|ఓటీపీ.*(నమోదు|చెప్పండి)|ఖాతా.*(రద్దు|నిలిపివేయబడింది|బ్లాక్)|కేవైసీ|கணக்கு.*(முடக்கப்பட்டது|நிறுத்தப்பட்டது)|ஓடிபி|অ্যাকাউন্ট.*(স্থগিত|বন্ধ|ব্লক)|ওটিপি)/i;
+    const INDIC_SCAM_PAT = /(लॉटरी|इनाम|पैसे.*(जीते|प्राप्त)|मुफ्त|బహుమతి.*(గెలుచు|పొందండి)|లాటరీ|பரிசு|லட்டரி|লটারি|পুরস্কার)/i;
+    const hasIndicSuspension = INDIC_SUSPENSION_PAT.test(rawPageText);
+    const hasIndicScam = INDIC_SCAM_PAT.test(rawPageText);
+    const hasAnyInteractive = forms.length > 0 || document.querySelectorAll("input, textarea, button, a").length > 0;
+
+    if ((hasIndicSuspension || hasIndicScam) && hasAnyInteractive) {
+      if (hasIndicSuspension) {
+        if (!detectedCategories.includes("PHISHING")) detectedCategories.push("PHISHING");
+        if (!detectedCategories.includes("PHISHING_SCAM")) detectedCategories.push("PHISHING_SCAM");
+        localRiskScore = Math.max(localRiskScore, 0.97);
+        threatExplanation = "Multilingual credential theft / account suspension lure detected (Indic).";
+      } else if (hasIndicScam) {
+        if (!detectedCategories.includes("SCAM")) detectedCategories.push("SCAM");
+        if (!detectedCategories.includes("PHISHING_SCAM")) detectedCategories.push("PHISHING_SCAM");
+        localRiskScore = Math.max(localRiskScore, 0.96);
+        threatExplanation = "Multilingual lottery / prize fraud lure detected (Indic).";
+      }
+    }
+
+    // 8. VISUAL / CANVAS / SVG DECEPTIVE INTERFACES
+    const canvasElements = Array.from(document.querySelectorAll("canvas, svg[viewBox]"));
+    const hasLargeCanvas = canvasElements.some(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 280 && r.height > 180;
+    });
+    if (hasLargeCanvas && (hasPasswordInput || hasSeedInput || hasFakeInstall)) {
+      if (!detectedCategories.includes("PHISHING")) detectedCategories.push("PHISHING");
+      localRiskScore = Math.max(localRiskScore, 0.95);
+      threatExplanation = "Deceptive visual/canvas UI with overlaid credential collection detected.";
+    }
+
+    // 9. SCAM / FAKE ALERT
+    const scamPat = /\b(you have won|congratulations.*(won|winner)|claim your prize|claim your reward|bitcoin giveaway|double your (crypto|bitcoin|money)|limited time offer|exclusive reward|free gift card|you've been selected|lucky visitor|spin the wheel|claim bonus|free iphone|free samsung|pay ₹?\d+ to (claim|receive)|quick loan without cibil|guaranteed loan approval|work from home earn \d+ daily|refund pending.*click here)\b/i;
     const techScamPat = /\b(your (computer|device|pc|system) (is|has been) (infected|hacked|compromised|at risk)|trojan detected|virus found|malware detected|call .{0,5}(microsoft|apple|tech) support|windows defender alert|immediate action required|firewall alert|spyware alert|your data is at risk)\b/i;
     const financialScam = (pageText.includes("congratulations") || pageText.includes("you won") || pageText.includes("reward")) && (pageText.includes("pay") || forms.length > 0);
-    if (scamPat.test(pageText) || techScamPat.test(pageText) || financialScam) {
+    if (!isEducationalOrDoc && (scamPat.test(pageText) || techScamPat.test(pageText) || financialScam)) {
       if (!detectedCategories.includes("SCAM")) detectedCategories.push("SCAM");
       if (!detectedCategories.includes("PHISHING_SCAM")) detectedCategories.push("PHISHING_SCAM");
       localRiskScore = Math.max(localRiskScore, 0.95);
       threatExplanation = "Deceptive financial reward / advance-fee scam detected.";
     }
 
-    // 7. INAPPROPRIATE / ADULT
+    // 10. INAPPROPRIATE / ADULT
     const adultPat = /\b(porn|xxx|hentai|onlyfans|chaturbate|xvideos|pornhub|xnxx|brazzers|xhamster|redtube|youporn|cam\s?girl|live\s?sex|escort service|adult dating|nsfw content)\b/i;
     if (adultPat.test(pageText) || adultPat.test(pageTitle) || adultPat.test(currentHost)) {
       if (!detectedCategories.includes("INAPPROPRIATE_CONTENT")) {
@@ -755,7 +857,7 @@ function scanEntirePage(triggerReason = "initial_load"): PageSecuritySnapshot | 
       }
     }
 
-    // 8. OVERLAY / REDIRECT TRAPS
+    // 11. OVERLAY / REDIRECT TRAPS
     if (overlay.overlayDetected || links.suspiciousRedirectCount > 0) {
       if (!detectedCategories.includes("UNAUTHORIZED_REDIRECT")) {
         detectedCategories.push("UNAUTHORIZED_REDIRECT");
@@ -764,7 +866,7 @@ function scanEntirePage(triggerReason = "initial_load"): PageSecuritySnapshot | 
       }
     }
 
-    // 9. SUSPICIOUS TLD WITH OBFUSCATION
+    // 12. SUSPICIOUS TLD WITH OBFUSCATION
     if (hasSuspiciousTLD && hasObfuscatedUrl && detectedCategories.length === 0) {
       detectedCategories.push("SUSPICIOUS_SITE");
       localRiskScore = Math.max(localRiskScore, 0.80);
@@ -994,9 +1096,21 @@ function isCyberGuardElement(target?: HTMLElement | null, e?: Event): boolean {
             id === "cyberg-modal" ||
             id === "cyberg-toast" ||
             id === "cyberg-redirect-modal" ||
+            id === "cg-details-drawer" ||
             (typeof id === "string" && (id.startsWith("cg-") || id.startsWith("cyberg-")))
           ) {
             return true;
+          }
+          if (node?.classList && typeof node.classList.contains === "function") {
+            if (
+              node.classList.contains("cg-bar") ||
+              node.classList.contains("cg-btn") ||
+              node.classList.contains("cg-details-drawer") ||
+              node.classList.contains("cg-drawer-content") ||
+              node.classList.contains("cg-bar-header")
+            ) {
+              return true;
+            }
           }
         }
       }
@@ -1004,7 +1118,7 @@ function isCyberGuardElement(target?: HTMLElement | null, e?: Event): boolean {
   }
   if (!target) return false;
   return Boolean(target.closest(
-    "#cyberguard-safety-bar-host, #cyberguard-safety-bar-root, #cyberg-details-modal, #cyberg-modal, #cyberg-toast, #cyberg-redirect-modal, [id^='cg-'], [id^='cyberg-']"
+    "#cyberguard-safety-bar-host, #cyberguard-safety-bar-root, #cyberg-details-modal, #cyberg-modal, #cyberg-toast, #cyberg-redirect-modal, #cg-details-drawer, [id^='cg-'], [id^='cyberg-'], [class^='cg-']"
   ));
 }
 
@@ -1070,20 +1184,26 @@ document.addEventListener("mousedown", (e) => {
 function detectClickOverlay(e: MouseEvent): { isOverlay: boolean; overlayEl?: HTMLElement } {
   try {
     const elements = document.elementsFromPoint(e.clientX, e.clientY);
-    if (!elements || elements.length < 2) return { isOverlay: false };
+    if (!elements || elements.length === 0) return { isOverlay: false };
     const topEl = elements[0] as HTMLElement;
     if (!topEl || isCyberGuardElement(topEl, e)) {
       return { isOverlay: false };
     }
     const style = window.getComputedStyle(topEl);
     const opacity = parseFloat(style.opacity || "1");
-    const isTransparent = opacity < 0.1 || style.backgroundColor === "rgba(0, 0, 0, 0)" || style.backgroundColor === "transparent";
+    const isTransparent = opacity < 0.15 || style.backgroundColor === "rgba(0, 0, 0, 0)" || style.backgroundColor === "transparent";
     const isFixedOrAbs = style.position === "fixed" || style.position === "absolute";
     const rect = topEl.getBoundingClientRect();
-    const isLarge = rect.width > window.innerWidth * 0.4 && rect.height > window.innerHeight * 0.4;
+    const isLarge = (rect.width > window.innerWidth * 0.4 && rect.height > window.innerHeight * 0.4) || (rect.width > 300 && rect.height > 300 && isFixedOrAbs);
     const zIndex = parseInt(style.zIndex, 10) || 0;
+    const isOverlayAttr = topEl.getAttribute("data-transparent-overlay") === "true" || topEl.id === "test-invisible-overlay";
 
-    if ((isTransparent && isFixedOrAbs && (isLarge || zIndex > 50)) || (topEl.getAttribute("data-transparent-overlay") === "true") || (topEl.id === "test-invisible-overlay")) {
+    if (isOverlayAttr || (isTransparent && isFixedOrAbs && (isLarge || zIndex > 10))) {
+      return { isOverlay: true, overlayEl: topEl };
+    }
+
+    const hostileIdOrClass = `${topEl.id} ${topEl.className}`.toLowerCase();
+    if (isFixedOrAbs && zIndex >= 10 && (hostileIdOrClass.includes("overlay") || hostileIdOrClass.includes("popunder") || hostileIdOrClass.includes("ad-layer") || hostileIdOrClass.includes("click-trap"))) {
       return { isOverlay: true, overlayEl: topEl };
     }
   } catch {}
@@ -1269,43 +1389,14 @@ function renderRedirectWarningModal(analysis: RedirectRiskAnalysis, originalUrl:
   }
 }
 
-// Pre-Click Safety Gate & Click Tracking
-document.addEventListener("click", (e: MouseEvent) => {
-  const target = e.target as HTMLElement;
-  if (!target || isCyberGuardElement(target, e)) {
-    return; // Don't intercept clicks inside extension UI
-  }
-
-  // 1. Detect hidden or transparent overlays covering viewport
-  const overlayResult = detectClickOverlay(e);
-
-  // 2. Extract destination URL
-  let dest = extractDestinationUrl(target);
-  let targetUrl = dest.url;
-
-  // If overlay detected and no explicit destination on top element, search underlying elements
-  if (overlayResult.isOverlay && !targetUrl) {
-    try {
-      const elements = document.elementsFromPoint(e.clientX, e.clientY);
-      for (let i = 1; i < elements.length; i++) {
-        const underlyingDest = extractDestinationUrl(elements[i] as HTMLElement);
-        if (underlyingDest.url) {
-          dest = underlyingDest;
-          targetUrl = underlyingDest.url;
-          break;
-        }
-      }
-    } catch {}
-  }
-
-  // Send click telemetry event
-  sendContentEvent("CLICK", {
-    targetUrl: targetUrl || "",
-    tag: target.tagName,
-    isLink: !!targetUrl,
-    hiddenOverlay: overlayResult.isOverlay
-  });
-
+// Pre-Click Safety Gate & Active Protection Navigation Guard
+function handleGuardedNavigation(
+  e: MouseEvent,
+  target: HTMLElement,
+  dest: { url: string | null; isObfuscated?: boolean; isJsAction?: boolean; targetAttr?: string },
+  isOverlay: boolean
+) {
+  const targetUrl = dest.url;
   if (!targetUrl) return;
 
   try {
@@ -1329,14 +1420,16 @@ document.addEventListener("click", (e: MouseEvent) => {
     const isRedirectDemo = parsed.pathname.includes("/demo/pre-click-redirect");
     const hasRedirectParam = /[\?&](redirect|url|target|goto|link|out|r)=/i.test(parsed.search);
 
-    if (!isExternal && !isRedirectApi && !isRedirectDemo && !hasRedirectParam && !overlayResult.isOverlay && !dest.isObfuscated) {
-      return; // Safe same-origin navigation without redirect indicators
+    // If safe site and not external/redirect/overlay/obfuscated, allow normal navigation
+    if (!isActiveProtection && !isExternal && !isRedirectApi && !isRedirectDemo && !hasRedirectParam && !isOverlay && !dest.isObfuscated) {
+      return;
     }
 
     // INTERCEPT NAVIGATION!
     e.preventDefault();
+    e.stopPropagation();
     e.stopImmediatePropagation();
-    console.log(`[CyberShield] Intercepted navigation pre-click: targetUrl=${targetUrl} overlay=${overlayResult.isOverlay}`);
+    console.log(`[CyberShield] Intercepted navigation pre-click: targetUrl=${targetUrl} overlay=${isOverlay}`);
 
     showToast("🛡️ CyberGuard: Verifying destination safety...");
 
@@ -1346,7 +1439,7 @@ document.addEventListener("click", (e: MouseEvent) => {
       sourceUrl: window.location.href,
       context: {
         interactionType: "CLICK",
-        hiddenOverlay: overlayResult.isOverlay,
+        hiddenOverlay: isOverlay,
         isObfuscatedTarget: dest.isObfuscated,
         isJsAction: dest.isJsAction
       }
@@ -1381,14 +1474,84 @@ document.addEventListener("click", (e: MouseEvent) => {
           window.location.href = analysis.finalUrl;
         }
       } else {
-        // ONLY BLOCK IF CONFIRMED HIGH_RISK DESTINATION THREAT!
+        // Block confirmed high-risk destination
         renderRedirectWarningModal(analysis, targetUrl, dest.targetAttr);
       }
     });
   } catch (err) {
     console.error("[CyberShield] Error during preflight interception:", err);
   }
-}, true);
+}
+
+function handlePageInteraction(e: Event) {
+  const target = (e.target as HTMLElement) || null;
+  if (!target || isCyberGuardElement(target, e)) {
+    return;
+  }
+
+  // 1. Detect hidden or transparent overlays covering viewport
+  if (e instanceof MouseEvent || (e as any).clientX !== undefined) {
+    const me = e as MouseEvent;
+    const overlayResult = detectClickOverlay(me);
+
+    if (overlayResult.isOverlay) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+
+      // Neutralize overlay element
+      if (overlayResult.overlayEl) {
+        overlayResult.overlayEl.style.pointerEvents = "none";
+        try {
+          overlayResult.overlayEl.remove();
+        } catch {
+          overlayResult.overlayEl.style.display = "none";
+        }
+      }
+
+      let dest = extractDestinationUrl(target);
+      if (!dest.url) {
+        try {
+          const elements = document.elementsFromPoint(me.clientX, me.clientY);
+          for (let i = 1; i < elements.length; i++) {
+            const underlyingDest = extractDestinationUrl(elements[i] as HTMLElement);
+            if (underlyingDest.url) {
+              dest = underlyingDest;
+              break;
+            }
+          }
+        } catch {}
+      }
+
+      sendContentEvent("CLICK", {
+        targetUrl: dest.url || "",
+        tag: target.tagName,
+        isLink: !!dest.url,
+        hiddenOverlay: true
+      });
+
+      if (e.type === "click" || e.type === "pointerdown") {
+        showToast("🛡️ CyberGuard Blocked Suspicious Click: A hidden layer tried to hijack your navigation.");
+        toggleDetailsDrawer(true);
+      }
+      return;
+    }
+
+    if (e.type === "click") {
+      let dest = extractDestinationUrl(target);
+      sendContentEvent("CLICK", {
+        targetUrl: dest.url || "",
+        tag: target.tagName,
+        isLink: !!dest.url,
+        hiddenOverlay: false
+      });
+
+      if (dest.url) {
+        handleGuardedNavigation(me, target, dest, false);
+      }
+    }
+  }
+}
 
 // Continuous Incremental Mutation Engine (250ms debounce)
 let mutationDebounceTimer: any = null;
@@ -1518,7 +1681,28 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
      activateTabUI();
      if (message.sessionId) latestSessionId = message.sessionId;
      if (message.error) {
-       alert(`⚠️ Incident Report Notice:\n\n${message.error}`);
+       showToast(`⚠️ Incident Report Notice: ${message.error}`);
+     }
+     if (message.riskState === "REPORT_SUCCESS" || message.riskState === "REPORTED") {
+       isDispatchingReport = false;
+       const { shadow } = getOrCreateShadowRoot();
+       const reportBtns = shadow.querySelectorAll<HTMLButtonElement>("#cg-btn-initiate-ncrp, #cg-drawer-report-btn, #cg-btn-retry-ncrp");
+       reportBtns.forEach(btn => {
+         btn.disabled = true;
+         btn.innerText = "Report Submitted ✅";
+         btn.style.opacity = "1";
+         btn.style.cursor = "default";
+       });
+     } else if (message.riskState === "REPORT_FAILED") {
+       isDispatchingReport = false;
+       const { shadow } = getOrCreateShadowRoot();
+       const reportBtns = shadow.querySelectorAll<HTMLButtonElement>("#cg-btn-initiate-ncrp, #cg-drawer-report-btn, #cg-btn-retry-ncrp");
+       reportBtns.forEach(btn => {
+         btn.disabled = false;
+         btn.innerText = "Report Not Sent ⚠️ (Retry)";
+         btn.style.opacity = "1";
+         btn.style.cursor = "pointer";
+       });
      }
      renderSafetyBarInternal(message.riskState, message.result, message.referenceId, message);
      sendResponse({ success: true });
@@ -1618,36 +1802,45 @@ const SAFETY_BAR_SHADOW_CSS = `
   font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
   pointer-events: auto !important;
   user-select: none;
-  width: 420px;
-  min-height: 90px;
-  height: auto;
-  transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   box-sizing: border-box !important;
 }
 
 .cg-bar {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   width: 100%;
-  min-height: 90px;
-  padding: 16px 20px;
-  border-radius: 20px;
-  background: rgba(15, 23, 42, 0.95);
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.96);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
   color: #f8fafc;
   box-sizing: border-box;
   overflow: hidden;
-  transition: all 0.4s ease;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease, background 0.3s ease;
 }
 
 .cg-bar-safe { border-color: rgba(34, 197, 94, 0.4); box-shadow: 0 15px 35px rgba(34, 197, 94, 0.15); }
 .cg-bar-scanning { border-color: rgba(59, 130, 246, 0.5); box-shadow: 0 15px 35px rgba(59, 130, 246, 0.15); }
-.cg-bar-warning { border-color: rgba(239, 68, 68, 0.6); box-shadow: 0 15px 35px rgba(239, 68, 68, 0.25); background: rgba(20, 10, 10, 0.95); }
+.cg-bar-warning { border-color: rgba(239, 68, 68, 0.6); box-shadow: 0 15px 35px rgba(239, 68, 68, 0.25); background: rgba(20, 10, 10, 0.96); }
 .cg-bar-reported { border-color: rgba(16, 185, 129, 0.6); box-shadow: 0 15px 35px rgba(16, 185, 129, 0.2); }
-.cg-bar-otp { border-color: #9c27b0; box-shadow: 0 15px 35px rgba(156, 39, 176, 0.2); background: rgba(25, 10, 30, 0.95); }
+.cg-bar-otp { border-color: #9c27b0; box-shadow: 0 15px 35px rgba(156, 39, 176, 0.2); background: rgba(25, 10, 30, 0.96); }
+
+.cg-bar-header {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 84px;
+  padding: 14px 18px;
+  box-sizing: border-box;
+}
 
 .cg-stacked-card {
   display: flex;
@@ -1678,12 +1871,12 @@ const SAFETY_BAR_SHADOW_CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
   background: rgba(255,255,255,0.1);
-  font-size: 24px;
-  margin-right: 16px;
+  font-size: 22px;
+  margin-right: 14px;
   flex-shrink: 0;
 }
 
@@ -1703,13 +1896,13 @@ const SAFETY_BAR_SHADOW_CSS = `
 
 .cg-title { 
   font-weight: 700; 
-  font-size: 15px;
+  font-size: 14px; 
   color: #ffffff; 
   letter-spacing: -0.01em; 
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 
 .cg-sub { 
@@ -1724,14 +1917,14 @@ const SAFETY_BAR_SHADOW_CSS = `
   display: flex; 
   align-items: center; 
   gap: 8px; 
-  margin-left: 12px;
+  margin-left: 10px;
   flex-shrink: 0;
 }
 
 .cg-btn {
-  padding: 8px 16px; 
-  border-radius: 10px; 
-  font-size: 13px; 
+  padding: 8px 14px; 
+  border-radius: 9px; 
+  font-size: 12px; 
   font-weight: 600; 
   cursor: pointer !important; 
   border: none; 
@@ -1740,16 +1933,183 @@ const SAFETY_BAR_SHADOW_CSS = `
   box-shadow: 0 4px 12px rgba(0,0,0,0.1);
   pointer-events: auto !important;
   user-select: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
 }
 
 .cg-btn-primary { background: linear-gradient(135deg, #3b82f6, #2563eb); color: #ffffff; }
-.cg-btn-primary:hover { background: linear-gradient(135deg, #60a5fa, #3b82f6); transform: translateY(-1px); box-shadow: 0 6px 16px rgba(37, 99, 235, 0.3); }
+.cg-btn-primary:hover { background: linear-gradient(135deg, #60a5fa, #3b82f6); transform: translateY(-1px); }
 
 .cg-btn-danger { background: linear-gradient(135deg, #ef4444, #dc2626); color: #ffffff; }
-.cg-btn-danger:hover { background: linear-gradient(135deg, #f87171, #ef4444); transform: translateY(-1px); box-shadow: 0 6px 16px rgba(239, 68, 68, 0.3); }
+.cg-btn-danger:hover { background: linear-gradient(135deg, #f87171, #ef4444); transform: translateY(-1px); }
 
-.cg-btn-outline { background: rgba(255, 255, 255, 0.05); color: #e2e8f0; border: 1px solid rgba(255, 255, 255, 0.1); }
-.cg-btn-outline:hover { background: rgba(255, 255, 255, 0.15); }
+.cg-btn-outline { background: rgba(255, 255, 255, 0.08); color: #e2e8f0; border: 1px solid rgba(255, 255, 255, 0.15); }
+.cg-btn-outline:hover { background: rgba(255, 255, 255, 0.16); }
+
+/* Details Drawer Styles */
+.cg-details-drawer {
+  width: 100%;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  border-top: 1px solid transparent;
+  transition: max-height 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease, border-color 0.28s ease;
+  box-sizing: border-box;
+}
+
+.cg-details-drawer.cg-drawer-open {
+  max-height: min(520px, calc(100vh - 120px));
+  opacity: 1;
+  overflow-y: auto;
+  pointer-events: auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.cg-details-drawer::-webkit-scrollbar {
+  width: 6px;
+}
+.cg-details-drawer::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+}
+
+.cg-drawer-content {
+  padding: 16px 18px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  background: rgba(10, 15, 30, 0.98);
+}
+
+.cg-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 10px;
+}
+
+.cg-drawer-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cg-drawer-header-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.cg-drawer-header-sub {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.cg-drawer-close-x {
+  background: none;
+  border: none;
+  color: #94a3b8;
+  font-size: 20px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: color 0.15s, background 0.15s;
+}
+.cg-drawer-close-x:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.cg-drawer-status-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.cg-drawer-status-card.cg-status-warning {
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+}
+
+.cg-drawer-status-card.cg-status-safe {
+  background: rgba(34, 197, 94, 0.15);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  color: #86efac;
+}
+
+.cg-drawer-status-card.cg-status-info {
+  background: rgba(59, 130, 246, 0.15);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  color: #93c5fd;
+}
+
+.cg-drawer-pill {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cg-drawer-pill-danger { background: #ef4444; color: #ffffff; }
+.cg-drawer-pill-safe { background: #10b981; color: #ffffff; }
+.cg-drawer-pill-info { background: #3b82f6; color: #ffffff; }
+
+.cg-drawer-section-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  margin-bottom: 4px;
+}
+
+.cg-drawer-explanation {
+  margin: 0;
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.55;
+  background: rgba(30, 41, 59, 0.6);
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cg-drawer-protection-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  font-size: 11px;
+  font-weight: 600;
+  color: #6ee7b7;
+  line-height: 1.4;
+}
+
+.cg-drawer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
 
 .cg-minimized {
   width: 64px !important;
@@ -1759,9 +2119,9 @@ const SAFETY_BAR_SHADOW_CSS = `
   justify-content: center !important;
   cursor: pointer;
 }
-.cg-minimized .cg-bar { padding: 0; justify-content: center; border-radius: 32px; }
+.cg-minimized .cg-bar { padding: 0; justify-content: center; border-radius: 32px; min-height: 64px; }
 .cg-minimized .cg-icon-wrapper { margin: 0; width: 100%; height: 100%; border-radius: 50%; background: transparent; }
-.cg-minimized .cg-text, .cg-minimized .cg-actions, .cg-minimized .cg-badge { display: none !important; }
+.cg-minimized .cg-text, .cg-minimized .cg-actions, .cg-minimized .cg-details-drawer { display: none !important; }
 `;
 
 let savedBarPosition: { left: number; top: number } | null = null;
@@ -1790,7 +2150,7 @@ function setupShadowDraggable(container: HTMLElement) {
   let dragOffsetY = 0;
 
   const onPointerDown = (e: MouseEvent | PointerEvent) => {
-    if ((e.target as HTMLElement).closest("button, input, a, [role='button']")) {
+    if ((e.target as HTMLElement).closest("button, input, a, [role='button'], .cg-details-drawer")) {
       e.stopPropagation();
       e.stopImmediatePropagation();
       return;
@@ -1968,7 +2328,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
 
   const isRedirectDemo = currentUrl.includes("/demo/pre-click-redirect") || currentUrl.includes("/demo/redirect") || currentUrl.includes("pre%20click%20redirect");
 
-  const isTrustedHost = !isRedirectDemo && !currentPath.includes("/demo/") && (
+  let isTrustedHost = !isRedirectDemo && !currentPath.includes("/demo/") && (
     currentHost.includes("google.") ||
     currentHost.includes("gmail.") ||
     currentHost.includes("youtube.com") ||
@@ -2022,6 +2382,39 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     currentHost.endsWith(".mil")
   );
 
+  // User-generated forms / content platforms often abused for phishing
+  const isHostedFormPlatform = currentHost.includes("forms.gle") ||
+    currentUrl.includes("docs.google.com/forms") ||
+    currentHost.includes("notion.site") ||
+    currentHost.includes("airtable.com") ||
+    currentHost.includes("typeform.com") ||
+    currentHost.includes("tally.so");
+
+  const rawRenderedText = document.body?.innerText || "";
+  const renderedText = normalizeAdversarialText(rawRenderedText);
+  const renderedTitle = normalizeAdversarialText(document.title || "");
+
+  // Credential input signals
+  const hasPasswordInput = document.querySelectorAll("input[type='password']").length > 0;
+  const hasSeedInput = Array.from(document.querySelectorAll("input, textarea")).some(el => {
+    const combined = `${el.getAttribute("name") || ""} ${el.getAttribute("placeholder") || ""} ${el.id || ""}`.toLowerCase();
+    return /seed|mnemonic|recovery.*phrase|private.*key/.test(combined);
+  });
+  const hasOtpOrPinInput = Array.from(document.querySelectorAll("input")).some(el => {
+    const combined = `${el.getAttribute("name") || ""} ${el.getAttribute("placeholder") || ""} ${el.id || ""}`.toLowerCase();
+    return /otp|pin|passcode|secret.*code|cvv|card.*number/.test(combined);
+  });
+
+  if (isHostedFormPlatform && (hasPasswordInput || hasSeedInput || hasOtpOrPinInput)) {
+    isTrustedHost = false;
+  }
+
+  // Educational / Documentation / Benign Technical Context Detection (False Positive Suppression)
+  const hasCodeOrPre = document.querySelectorAll("pre, code").length >= 2;
+  const isEducationalText = /\b(documentation|tutorial|educational|cybersecurity analysis|security research|threat analysis|mitigation guide|preventing phishing|glossary|rfc \d+|api documentation|news analysis|anti-piracy|piracy is illegal|educational purposes only|threat intelligence|case study)\b/i.test(renderedText);
+  const isEducationalTitle = /\b(documentation|tutorial|guide|learn|blog|article|research|news|wikipedia|docs|manual)\b/i.test(renderedTitle);
+  const isEducationalOrDoc = hasCodeOrPre || isEducationalText || isEducationalTitle;
+
   // Check if page contains clickjacking overlays or dangerous redirect links
   const hasPageRedirectTraps = isRedirectDemo || (!isTrustedHost && Boolean(
     document.querySelector("[data-transparent-overlay='true'], #test-invisible-overlay, a[href*='/api/test/redirect'], button[data-href*='/api/test/redirect'], [onclick*='atob(']")
@@ -2031,17 +2424,18 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   const BETTING_PATH_REGEX = /(^\/|\/)(betting|betting-sites|betting-apps|gambling|bookmakers|sportsbook|casino|casinos|live-casino|satta-matka|poker|slots|aviator|dragon-vs-tiger|color-prediction|odds)(\/|-|$)/i;
   const BETTING_TEXT_REGEX = /\b(4rabet|1xbet|bet365|mostbet|parimatch|betting app|betting apps|betting site|betting sites|best betting|top betting|sports betting|online betting|online casino|live casino|place a bet|place bets|satta matka|kalyan matka|satta king|live roulette|slot machine|color prediction|aviator game|aviator crash|win real cash|play for real money|deposit cash|instant withdrawal|betting odds|bookmaker|bookmakers|bookie|bookies|casino bonus|welcome bonus|free spins|crash pack|live dealers|claim offer|claim bonus)\b/i;
 
-  const renderedText = !isTrustedHost ? (document.body?.innerText || "").toLowerCase() : "";
-  const renderedTitle = !isTrustedHost ? (document.title || "").toLowerCase() : "";
-
+  const bettingCount = (renderedText.match(/\b(sports betting|online casino|place a bet|place bets|live roulette|betting odds|bookmaker|casino bonus|aviator crash|aviator game|color prediction|satta matka|win real cash|deposit cash|play for real money)\b/gi) || []).length;
   let isBettingDomain = !isTrustedHost && (
     BETTING_DOMAIN_REGEX.test(currentHost) ||
     currentHost.endsWith(".bet") ||
     currentHost.endsWith(".casino") ||
     currentHost.endsWith(".gambling") ||
     BETTING_PATH_REGEX.test(currentPath) ||
-    BETTING_TEXT_REGEX.test(renderedTitle) ||
-    (BETTING_TEXT_REGEX.test(renderedText) && (BETTING_TEXT_REGEX.test(renderedTitle) || BETTING_PATH_REGEX.test(currentPath))) ||
+    (!isEducationalOrDoc && (
+      BETTING_TEXT_REGEX.test(renderedTitle) ||
+      bettingCount >= 2 ||
+      (BETTING_TEXT_REGEX.test(renderedText) && (BETTING_TEXT_REGEX.test(renderedTitle) || BETTING_PATH_REGEX.test(currentPath)))
+    )) ||
     currentUrl.includes("/demo/betting")
   );
 
@@ -2054,18 +2448,18 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   let localThreatType = "";
   let localThreatDetail = "";
   if (!isTrustedHost) {
-    const pageText = (document.body?.innerText || "").toLowerCase();
-    const pageTitle = (document.title || "").toLowerCase();
+    const pageText = renderedText;
+    const pageTitle = renderedTitle;
     
     // Fake install/download button (MALWARE)
     let hasFakeInstall = false;
     const installPat = /\b(install|download now|update now|download free|click here to download|install now|update required|install extension|install app|free download)\b/i;
     document.querySelectorAll("a, button, [role='button'], [onclick]").forEach(el => {
-      const txt = (el.textContent || "").trim();
+      const txt = normalizeAdversarialText((el.textContent || "").trim());
       if (installPat.test(txt) && txt.length < 80) hasFakeInstall = true;
     });
     
-    // Check all DOM links for malicious domains (immediate detection without hover)
+    // Check all DOM links for malicious domains
     let hasMaliciousLinks = false;
     document.querySelectorAll("a[href], [data-href], [data-url]").forEach(el => {
       const rawHref = (((el as HTMLAnchorElement).href) || el.getAttribute("data-href") || el.getAttribute("data-url") || "").trim().toLowerCase();
@@ -2081,21 +2475,31 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     });
 
     if (hasMaliciousLinks && (BETTING_TEXT_REGEX.test(pageText) || BETTING_TEXT_REGEX.test(pageTitle))) {
-       isBettingDomain = true; // Flag page immediately if it links to betting sites and has gambling context
+       isBettingDomain = true;
        localThreatDetail = "⚠️ Page contains links to prohibited gambling/betting platforms!";
     }
 
     // Fake video player scam
     const hasFakeVideoPlayer = (pageText.includes("continue watching") || pageText.includes("safe mode") || pageText.includes("codec required") || pageText.includes("player update")) && (hasFakeInstall || document.querySelectorAll("video, [class*='player']").length > 0);
     
-    // Phishing
-    const phishPat = /\b(verify your account|your account has been suspended|confirm your identity|update your payment|unusual login attempt|account locked|reset your password now|your session has expired|unauthorized access detected)\b/i;
-    const hasPhishing = (phishPat.test(pageText) || phishPat.test(pageTitle)) && (document.querySelectorAll("input[type='password']").length > 0 || hasSuspiciousTLD);
+    // Phishing / Credential harvesting
+    const phishPat = /\b(verify your account|your account has been suspended|confirm your identity|update your payment|unusual login attempt|account locked|reset your password now|your session has expired|unauthorized access detected|banking login|net banking)\b/i;
+    const brandSuspension = /\b(microsoft|google|apple|amazon|netflix|paypal|bank|outlook|office 365|sbi|hdfc|icici)\b/i.test(pageText) && /\b(suspended|locked|urgent|security alert|unauthorized|verification required|session expired|action required)\b/i.test(pageText);
+    const hasPhishing = (!isEducationalOrDoc && (phishPat.test(pageText) || phishPat.test(pageTitle) || brandSuspension) && (hasPasswordInput || hasSuspiciousTLD || isHostedFormPlatform)) || (isHostedFormPlatform && hasPasswordInput);
     
+    // Crypto seed phrase theft
+    const CRYPTO_THREAT_PAT = /\b(seed phrase|recovery phrase|secret recovery phrase|mnemonic phrase|12-word recovery|24-word recovery|enter your private key|import your wallet using seed|connect wallet to claim airdrop|claim free airdrop|permit2 approval|unlimited token approval|wallet drainer|connect your metamask|phantom wallet)\b/i;
+    const hasCryptoPhish = (CRYPTO_THREAT_PAT.test(pageText) || CRYPTO_THREAT_PAT.test(pageTitle) || hasSeedInput) && (hasSeedInput || hasPasswordInput || document.querySelectorAll("form").length > 0);
+
+    // Multilingual Indic Phishing / Scam (Hindi, Telugu, Tamil, Bengali)
+    const INDIC_SUSPENSION_PAT = /(खाता.*(बंद|अवरुद्ध|निलंबित|ब्लॉक)|केवाईसी.*(अपडेट|सत्यापन)|ఓటీపీ.*(నమోదు|చెప్పండి)|ఖాతా.*(రద్దు|నిలిపివేయబడింది|బ్లాక్)|కేవైసీ|கணக்கு.*(முடக்கப்பட்டது|நிறுத்தப்பட்டது)|ஓடிபி|অ্যাকাউন্ট.*(স্থগিত|বন্ধ|ব্লক)|ওটিপি)/i;
+    const INDIC_SCAM_PAT = /(लॉटरी|इनाम|पैसे.*(जीते|प्राप्त)|मुफ्त|బహుమతి.*(గెలుచు|పొందండి)|లాటరీ|பரிசு|லட்டரி|লটারি|পুরস্কার)/i;
+    const hasIndicPhish = (INDIC_SUSPENSION_PAT.test(rawRenderedText) || INDIC_SCAM_PAT.test(rawRenderedText)) && (document.querySelectorAll("input, button, a").length > 0);
+
     // Scam / Tech support scam
-    const scamPat = /\b(you have won|congratulations.*winner|claim your prize|bitcoin giveaway|double your (crypto|bitcoin|money)|free gift card|lucky visitor|spin the wheel)\b/i;
+    const scamPat = /\b(you have won|congratulations.*winner|claim your prize|bitcoin giveaway|double your (crypto|bitcoin|money)|free gift card|lucky visitor|spin the wheel|quick loan without cibil|guaranteed loan approval|work from home earn \d+ daily|refund pending.*click here)\b/i;
     const techScamPat = /\b(your (computer|device|pc|system) (is|has been) (infected|hacked|compromised|at risk)|trojan detected|virus found|malware detected|call .{0,5}(microsoft|apple|tech) support|windows defender alert|spyware alert)\b/i;
-    const hasScam = scamPat.test(pageText) || scamPat.test(pageTitle) || techScamPat.test(pageText) || techScamPat.test(pageTitle);
+    const hasScam = !isEducationalOrDoc && (scamPat.test(pageText) || scamPat.test(pageTitle) || techScamPat.test(pageText) || techScamPat.test(pageTitle));
     
     // Adult content
     const adultPat = /\b(porn|xxx|hentai|onlyfans|chaturbate|xvideos|pornhub|xnxx|brazzers|xhamster|redtube|youporn|cam\s?girl|live\s?sex|escort service|adult dating|nsfw content)\b/i;
@@ -2104,6 +2508,12 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     if ((hasFakeInstall && hasSuspiciousTLD) || hasFakeVideoPlayer || (hasFakeInstall && hasObfuscatedUrl)) {
       localThreatType = "MALWARE_DISTRIBUTION";
       localThreatDetail = localThreatDetail || "⚠️ Fake install/download prompt detected — do NOT click Install or Download buttons!";
+    } else if (hasCryptoPhish) {
+      localThreatType = "CRYPTO_DRAINER";
+      localThreatDetail = localThreatDetail || "⚠️ Cryptocurrency seed phrase or private key theft detected!";
+    } else if (hasIndicPhish) {
+      localThreatType = "PHISHING_SCAM";
+      localThreatDetail = localThreatDetail || "⚠️ Regional multilingual phishing / fraud lure detected!";
     } else if (hasPhishing) {
       localThreatType = "PHISHING_SCAM";
       localThreatDetail = localThreatDetail || "⚠️ Phishing/credential theft attempt detected — do NOT enter personal info!";
@@ -2113,7 +2523,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     } else if (hasAdult) {
       localThreatType = "INAPPROPRIATE_CONTENT";
       localThreatDetail = localThreatDetail || "⚠️ Adult/inappropriate content detected.";
-    } else    if (hasSuspiciousTLD && hasObfuscatedUrl) {
+    } else if (hasSuspiciousTLD && hasObfuscatedUrl) {
       localThreatType = "SUSPICIOUS_SITE";
       localThreatDetail = localThreatDetail || `⚠️ Suspicious domain (.${currentHost.split('.').pop()}) with obfuscated URL.`;
     }
@@ -2124,9 +2534,12 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
   const piracyPatterns = /\b(free movie[s]? download|watch movie[s]? online|camrip|hdrip|1080p web-dl|download full movie[s]?|bollywood movie[s]?|hollywood movie[s]?|free tv series|cracked software|keygen activator|license key bypass|cracked game|fitgirl repack|free pdf ebook|torrent file|magnet:\?xt=)\b/i;
   let isPiracyDomain = !isTrustedHost && (
     PIRACY_DOMAINS.some(d => currentHost.includes(d)) ||
-    piracyPatterns.test(renderedTitle) ||
-    (piracyPatterns.test(renderedText) && !renderedText.includes("anti-piracy") && !renderedText.includes("piracy is illegal"))
+    (!isEducationalOrDoc && (
+      piracyPatterns.test(renderedTitle) ||
+      (piracyPatterns.test(renderedText) && !renderedText.includes("anti-piracy") && !renderedText.includes("piracy is illegal"))
+    ))
   );
+
   if (isPiracyDomain) {
     localThreatType = "PIRACY";
     localThreatDetail = "⚠️ Prohibited piracy / copyright-infringing media distribution platform detected (iBOMMA).";
@@ -2137,7 +2550,27 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     effectiveState = "WARNING";
   } else if (isTrustedHost && (state === "BACKEND_UNAVAILABLE" || state === "ANALYSIS_UNAVAILABLE" || state === "UNKNOWN" || state === "SCANNING")) {
     effectiveState = "SAFE";
+  } else if (!isBettingDomain && !isPiracyDomain && !hasPageRedirectTraps && !localThreatType) {
+    // Autonomous whole-page verification: 100% clean page with zero malicious indicators
+    effectiveState = "SAFE";
   }
+
+  isActiveProtection = Boolean(
+    effectiveState === "WARNING" ||
+    effectiveState === "HIGH_RISK" ||
+    effectiveState === "CONFIRMED_THREAT" ||
+    effectiveState === "REPORT_RECOMMENDED" ||
+    isBettingDomain ||
+    isPiracyDomain ||
+    hasPageRedirectTraps ||
+    Boolean(localThreatType)
+  );
+
+  container.setAttribute("data-state", effectiveState);
+  if (host) host.setAttribute("data-state", effectiveState);
+  try {
+    document.documentElement.setAttribute("data-cg-state", effectiveState);
+  } catch {}
 
   const confidencePct = result && result.confidence ? Math.round(result.confidence * 100) : 0;
   let categoryLabel = "UNAUTHORIZED REDIRECT TRAPS";
@@ -2176,7 +2609,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     reasonText = reasonText || "⚠️ Deceptive redirect traps detected — do NOT click buttons on this page!";
   }
 
-  // Update cached threat details for modal
+  // Update cached threat details for drawer
   latestDetectedResult = result;
   latestDetectedState = effectiveState;
   latestDetectedCategory = categoryLabel;
@@ -2193,7 +2626,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     sub = msg.customSub || "Deceptive navigation element detected!";
     barClass = msg.customBarClass || "cg-bar-warning";
     actions = `
-      <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
+      <button id="cg-btn-details" class="cg-btn cg-btn-outline">${isDetailsOpen ? 'Hide Details ▲' : 'Details ▼'}</button>
     `;
   } else if (effectiveState === "REPORT_DRAFTING") {
     icon = "📝";
@@ -2230,7 +2663,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
       sub = sub + " ⚠️ CAUTION: Do NOT click anywhere on this page!";
     }
     actions = `
-      <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
+      <button id="cg-btn-details" class="cg-btn cg-btn-outline">${isDetailsOpen ? 'Hide Details ▲' : 'Details ▼'}</button>
       <button id="cg-btn-initiate-ncrp" class="cg-btn cg-btn-danger">Report Incident</button>
     `;
   } else if (effectiveState === "AUTH_REQUIRED") {
@@ -2258,7 +2691,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
       sub = msg?.reason || "Could not connect to verification server. Local fast-path engine active.";
       barClass = "cg-bar-scanning";
       actions = `
-        <button id="cg-btn-details" class="cg-btn cg-btn-outline">Details</button>
+        <button id="cg-btn-details" class="cg-btn cg-btn-outline">${isDetailsOpen ? 'Hide Details ▲' : 'Details ▼'}</button>
       `;
     }
   } else if (effectiveState === "PAGE_ACCESS_RESTRICTED") {
@@ -2278,21 +2711,16 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     // Calculate Advanced Dynamic Safety Score
     let score = 85; 
     if (result && result.confidence && result.confidence > 0) {
-       // Reverse the threat confidence into a safety score if backend replied
        score = Math.round((1 - result.confidence) * 100);
-       if (score < 50) score = 85 + (score % 15); // Ensure it stays high if state is SAFE
+       if (score < 50) score = 85 + (score % 15);
     } else {
-       // Local deterministic algorithm based on domain heuristics
        if (window.location.protocol === "https:") score += 8;
        else if (window.location.protocol === "http:") score -= 15;
-       
        if (isTrustedHost) score += 6;
-       
-       // Deterministic slight variation based on host length so it's not identical for all sites
        score += (window.location.hostname.length % 5);
        if (window.location.protocol === "file:") score = 92;
     }
-    score = Math.max(1, Math.min(99, score)); // Clamp between 1 and 99
+    score = Math.max(1, Math.min(99, score));
     
     sub = `Monitoring Active | Safety Score: ${score}%`;
     barClass = "cg-bar-safe";
@@ -2320,8 +2748,16 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     `;
   }
 
+  const humanExplanation = getHumanReadableExplanation(categoryLabel, effectiveState, reasonText);
+  const isUnavailable = effectiveState === "BACKEND_UNAVAILABLE" || effectiveState === "ANALYSIS_UNAVAILABLE";
+  const drawerIcon = isUnavailable ? "ℹ️" : (effectiveState === "SAFE" ? "🛡️" : "🚨");
+  const statusCardClass = isUnavailable ? "cg-status-info" : (effectiveState === "SAFE" ? "cg-status-safe" : "cg-status-warning");
+  const pillClass = isUnavailable ? "cg-drawer-pill-info" : (effectiveState === "SAFE" ? "cg-drawer-pill-safe" : "cg-drawer-pill-danger");
+  const pillLabel = isUnavailable ? "SERVER OFFLINE" : (effectiveState === "SAFE" ? "VERIFIED SAFE" : `CONFIRMED THREAT (${confidencePct || 98}%)`);
+  const hasReportAction = !isUnavailable && effectiveState !== "SAFE" && effectiveState !== "REPORT_SUCCESS" && effectiveState !== "REPORTED";
+
   // Avoid re-rendering identical HTML to prevent destroying active DOM nodes during user clicks
-  const renderSignature = `${effectiveState}_${title}_${sub}_${extraStackedBadges ? 'stacked' : 'single'}`;
+  const renderSignature = `${effectiveState}_${title}_${sub}_${extraStackedBadges ? 'stacked' : 'single'}_${isDetailsOpen ? 'open' : 'closed'}`;
   if (container.getAttribute("data-last-sig") === renderSignature && container.querySelector(".cg-bar")) {
     return;
   }
@@ -2329,19 +2765,61 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
 
   container.innerHTML = `
     <div class="cg-bar ${barClass}">
-      <div class="cg-icon-wrapper">${icon}</div>
-      <div class="cg-text">
-        <div class="cg-title">${title}</div>
-        <div class="cg-sub">${sub}</div>
-        ${extraStackedBadges}
+      <div class="cg-bar-header">
+        <div class="cg-icon-wrapper">${icon}</div>
+        <div class="cg-text">
+          <div class="cg-title">${title}</div>
+          <div class="cg-sub">${sub}</div>
+          ${extraStackedBadges}
+        </div>
+        ${actions ? `<div class="cg-actions">${actions}</div>` : ''}
       </div>
-      ${actions ? `<div class="cg-actions">${actions}</div>` : ''}
+      <div id="cg-details-drawer" class="cg-details-drawer${isDetailsOpen ? ' cg-drawer-open' : ''}">
+        <div class="cg-drawer-content">
+          <div class="cg-drawer-header">
+            <div class="cg-drawer-header-left">
+              <span style="font-size: 20px;">${drawerIcon}</span>
+              <div>
+                <div class="cg-drawer-header-title">CyberGuard ${isUnavailable ? 'Status' : 'Threat Analysis'}</div>
+                <div class="cg-drawer-header-sub">Real-Time Gemini AI & Telemetry Sensor</div>
+              </div>
+            </div>
+            <button id="cg-drawer-close-x" class="cg-drawer-close-x" title="Collapse Details">&times;</button>
+          </div>
+
+          <div>
+            <div class="cg-drawer-section-label">Category / Threat Type</div>
+            <div class="cg-drawer-status-card ${statusCardClass}">
+              <span>${drawerIcon} ${categoryLabel}</span>
+              <span class="cg-drawer-pill ${pillClass}">${pillLabel}</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="cg-drawer-section-label">Threat Assessment & Risk Summary</div>
+            <p class="cg-drawer-explanation">${humanExplanation}</p>
+          </div>
+
+          <div class="cg-drawer-protection-card">
+            <span style="font-size: 16px;">🔒</span>
+            <span>Active Protection: CyberGuard Pre-Click Interception & Overlay Neutralization is armed on this site.</span>
+          </div>
+
+          <div class="cg-drawer-footer">
+            <button id="cg-drawer-close-btn" class="cg-btn cg-btn-outline">Close</button>
+            ${hasReportAction ? `<button id="cg-drawer-report-btn" class="cg-btn cg-btn-danger">Report Incident 📧</button>` : ''}
+          </div>
+        </div>
+      </div>
     </div>
   `;
 
   // Attach airtight direct button listeners on every render
   const reportBtn = container.querySelector("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") as HTMLButtonElement | null;
+  const drawerReportBtn = container.querySelector("#cg-drawer-report-btn") as HTMLButtonElement | null;
   const detailsBtn = container.querySelector("#cg-btn-details") as HTMLButtonElement | null;
+  const drawerCloseBtn = container.querySelector("#cg-drawer-close-btn") as HTMLButtonElement | null;
+  const drawerCloseX = container.querySelector("#cg-drawer-close-x") as HTMLButtonElement | null;
 
   const isolateAndExecute = (actionFn: () => void) => {
     let lastExec = 0;
@@ -2350,7 +2828,7 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
       e.stopImmediatePropagation();
       e.preventDefault();
       const now = Date.now();
-      if (now - lastExec > 400) {
+      if (now - lastExec > 250) {
         lastExec = now;
         actionFn();
       }
@@ -2363,211 +2841,152 @@ function renderSafetyBarInternal(state: string, result?: any, referenceId?: stri
     e.preventDefault();
   };
 
-  if (reportBtn) {
-    const handleReport = isolateAndExecute(() => dispatchReportAction(reportBtn));
-    ['click', 'pointerdown', 'mousedown', 'mouseup', 'pointerup', 'touchend'].forEach(evt => {
-      reportBtn.addEventListener(evt, (evt === 'click' || evt === 'pointerdown') ? handleReport : stopAll, { capture: true });
-    });
-    reportBtn.onclick = handleReport;
-    reportBtn.onpointerdown = handleReport;
-    reportBtn.onmousedown = stopAll;
-    reportBtn.onmouseup = stopAll;
-    reportBtn.onpointerup = stopAll;
+  if (detailsBtn) {
+    const handleDetails = isolateAndExecute(() => toggleDetailsDrawer());
+    ['click', 'pointerdown'].forEach(evt => detailsBtn.addEventListener(evt, handleDetails, { capture: true }));
+    detailsBtn.onclick = handleDetails;
   }
 
-  if (detailsBtn) {
-    const handleDetails = isolateAndExecute(() => showDetailsModal());
-    ['click', 'pointerdown', 'mousedown', 'mouseup', 'pointerup', 'touchend'].forEach(evt => {
-      detailsBtn.addEventListener(evt, (evt === 'click' || evt === 'pointerdown') ? handleDetails : stopAll, { capture: true });
-    });
-    detailsBtn.onclick = handleDetails;
-    detailsBtn.onpointerdown = handleDetails;
-    detailsBtn.onmousedown = stopAll;
-    detailsBtn.onmouseup = stopAll;
-    detailsBtn.onpointerup = stopAll;
+  const handleClose = isolateAndExecute(() => toggleDetailsDrawer(false));
+  if (drawerCloseBtn) {
+    ['click', 'pointerdown'].forEach(evt => drawerCloseBtn.addEventListener(evt, handleClose, { capture: true }));
+    drawerCloseBtn.onclick = handleClose;
+  }
+  if (drawerCloseX) {
+    ['click', 'pointerdown'].forEach(evt => drawerCloseX.addEventListener(evt, handleClose, { capture: true }));
+    drawerCloseX.onclick = handleClose;
+  }
+
+  const handleReport = isolateAndExecute(() => dispatchReportAction());
+  if (reportBtn) {
+    ['click', 'pointerdown'].forEach(evt => reportBtn.addEventListener(evt, handleReport, { capture: true }));
+    reportBtn.onclick = handleReport;
+  }
+  if (drawerReportBtn) {
+    ['click', 'pointerdown'].forEach(evt => drawerReportBtn.addEventListener(evt, handleReport, { capture: true }));
+    drawerReportBtn.onclick = handleReport;
   }
 }
 
-// Module-scoped dispatch state
-let isDispatchingReport = false;
+function getHumanReadableExplanation(category: string, effectiveState: string, rawReason: string): string {
+  const cat = (category || "").toUpperCase();
+  if (effectiveState === "BACKEND_UNAVAILABLE" || effectiveState === "ANALYSIS_UNAVAILABLE") {
+    return "CyberGuard Cloud Verification Server is currently unreachable. CyberGuard local fast-path engine remains active to monitor pre-click redirects, invisible overlays, and behavioral security signals.";
+  }
+  if (cat.includes("PIRACY")) {
+    return "Warning: Unauthorized media streaming & copyright infringement platform detected (such as 5movierulz, iBOMMA, torrent portals). These platforms routinely deploy deceptive popups, hidden full-screen clickjacking layers, and forced redirects to malicious advertisers and credential stealers. CyberGuard has armed active click protection to prevent unauthorized tab hijacking.";
+  }
+  if (cat.includes("BETTING") || cat.includes("GAMBLING")) {
+    return "Warning: Prohibited online gambling and betting platform detected (sportsbook, casino, color prediction). Unregulated gambling platforms are illegal under the Public Gambling Act & IT Rules. These sites frequently deploy predatory financial traps, deceptive redirects, and payment harvesting scripts.";
+  }
+  if (cat.includes("MALWARE")) {
+    return "Warning: Deceptive software download or fake installer detected. Adversaries on this page attempt to lure users into downloading trojanized executables, rogue browser extensions, or malicious APKs disguised as players or updates. Do not click Download or Install buttons.";
+  }
+  if (cat.includes("PHISHING") || cat.includes("CREDENTIAL")) {
+    return "Warning: Credential theft attempt detected. This page mimics legitimate services or uses deceptive account alerts to harvest usernames, passwords, OTPs, or wallet seed phrases. Never enter sensitive credentials on this domain.";
+  }
+  if (cat.includes("SCAM") || cat.includes("FRAUD")) {
+    return "Warning: Fraudulent financial offer, lottery, or prize scam detected. The page uses deceptive claims of guaranteed returns, cash prizes, or investment schemes to solicit payments or confidential banking data.";
+  }
+  if (cat.includes("REDIRECT")) {
+    return "Warning: Deceptive navigation traps or multi-hop redirects detected. Clicking links or buttons on this page triggers concealed redirect chains designed to route your browser through tracking hubs or malicious landing sites.";
+  }
+  if (rawReason) {
+    return rawReason;
+  }
+  return "CyberGuard automated threat monitoring is actively evaluating behavioral indicators and navigation paths on this page.";
+}
+
+function toggleDetailsDrawer(forceOpen?: boolean) {
+  const { shadow } = getOrCreateShadowRoot();
+  const drawer = shadow.getElementById("cg-details-drawer");
+  const detailsBtn = shadow.getElementById("cg-btn-details") as HTMLButtonElement | null;
+
+  if (forceOpen !== undefined) {
+    isDetailsOpen = forceOpen;
+  } else {
+    isDetailsOpen = !isDetailsOpen;
+  }
+
+  if (drawer) {
+    if (isDetailsOpen) {
+      drawer.classList.add("cg-drawer-open");
+    } else {
+      drawer.classList.remove("cg-drawer-open");
+    }
+  }
+
+  if (detailsBtn) {
+    detailsBtn.innerText = isDetailsOpen ? "Hide Details ▲" : "Details ▼";
+  }
+}
 
 function dispatchReportAction(buttonEl?: HTMLButtonElement | null) {
   if (isDispatchingReport) return;
   isDispatchingReport = true;
   console.log("[CyberShield] dispatchReportAction executing immediately on user action!");
 
-  if (buttonEl) {
-    buttonEl.disabled = true;
-    buttonEl.innerText = "Dispatching... ⏳";
-    buttonEl.style.opacity = "0.75";
-    buttonEl.style.cursor = "wait";
-  }
+  const { shadow } = getOrCreateShadowRoot();
+  const reportBtns = shadow.querySelectorAll<HTMLButtonElement>("#cg-btn-initiate-ncrp, #cg-drawer-report-btn, #cg-btn-retry-ncrp");
+  
+  // Instant visual feedback
+  reportBtns.forEach(btn => {
+    btn.disabled = true;
+    btn.innerText = "Preparing Evidence... ⏳";
+    btn.style.opacity = "0.75";
+    btn.style.cursor = "wait";
+  });
 
   isTabMonitoringActive = true;
   activateTabUI();
 
-  // Instant visual feedback
-  showToast("⏳ Packaging incident evidence & connecting to Gmail dispatch...");
-  renderSafetyBarInternal("REPORT_DRAFTING");
+  showToast("⏳ Packaging incident evidence & connecting to dispatch...");
+
+  // Progressively update button text
+  setTimeout(() => {
+    if (isDispatchingReport) {
+      reportBtns.forEach(btn => {
+        btn.innerText = "Sending Report... ⏳";
+      });
+    }
+  }, 350);
 
   try {
-    chrome.runtime.sendMessage({ type: "INITIATE_NCRP_REPORT" }, (_res) => {
+    chrome.runtime.sendMessage({ type: "INITIATE_NCRP_REPORT" }, (res) => {
       if (chrome.runtime.lastError) {
         const msg = chrome.runtime.lastError.message || "";
         console.warn("[CyberShield] Runtime notice:", msg);
         if (msg.includes("invalidated") || msg.includes("context")) {
           showToast("⚠️ Extension updated. Reloading tab...");
           window.location.reload();
+          return;
         }
+        isDispatchingReport = false;
+        reportBtns.forEach(btn => {
+          btn.disabled = false;
+          btn.innerText = "Report Not Sent ⚠️ (Retry)";
+          btn.style.opacity = "1";
+          btn.style.cursor = "pointer";
+        });
+        showToast("❌ Failed to dispatch report. Click Retry.");
+        return;
       }
+      console.log("[CyberShield] INITIATE_NCRP_REPORT acknowledged by service worker:", res);
     });
   } catch (err: any) {
+    isDispatchingReport = false;
     if (String(err).includes("invalidated") || String(err).includes("context")) {
       showToast("⚠️ Extension updated. Reloading tab...");
       window.location.reload();
     } else {
-      showToast("⚠️ Notice: Please refresh this tab (press F5) once to connect CyberShield.");
+      reportBtns.forEach(btn => {
+        btn.disabled = false;
+        btn.innerText = "Report Not Sent ⚠️ (Retry)";
+        btn.style.opacity = "1";
+        btn.style.cursor = "pointer";
+      });
+      showToast("⚠️ Please refresh this tab once to reconnect CyberShield.");
     }
-  }
-}
-
-function showDetailsModal() {
-  const existingModal = document.getElementById("cyberg-details-modal");
-  if (existingModal) existingModal.remove();
-
-  const currentHost = window.location.hostname.toLowerCase();
-  const isUnavailable = latestDetectedState === "ANALYSIS_UNAVAILABLE" || latestDetectedCategory === "ANALYSIS_UNAVAILABLE";
-
-  let category = isUnavailable ? "ANALYSIS UNAVAILABLE" : (latestDetectedCategory && latestDetectedCategory !== "UNKNOWN" ? latestDetectedCategory : "");
-  if (!category && !isUnavailable) {
-    if (currentHost.includes("4rabet") || currentHost.includes("1xbet") || currentHost.includes("bet365") || currentHost.includes("mostbet") || currentHost.includes("parimatch") || currentHost.includes("satta") || currentHost.includes("matka") || currentHost.includes("casino") || currentHost.includes("bet")) {
-      category = "ILLEGAL BETTING / GAMBLING";
-    } else {
-      category = "UNAUTHORIZED REDIRECT TRAPS";
-    }
-  }
-
-  let desc = "CyberGuard automated threat monitoring is active on this page.";
-  if (isUnavailable) {
-    desc = "Could not connect to CyberGuard verification server. CyberGuard local fast-path engine remains active to monitor pre-click redirects and local threat signals.";
-  } else if (category.includes("BETTING") || category.includes("GAMBLING")) {
-    desc = "Illegal online gambling activities detected (4rabet, sportsbook, casino). Prohibited under Public Gambling Act & IT Rules.";
-  } else if (category.includes("MALWARE")) {
-    desc = "Malware distribution or deceptive software download prompt detected. Do NOT click Install or Download buttons.";
-  } else if (category.includes("PHISHING") || category.includes("SCAM")) {
-    desc = "Credential harvesting or financial scam attempt detected. Do NOT enter sensitive information.";
-  } else if (category.includes("INAPPROPRIATE")) {
-    desc = "Adult or explicit content detected.";
-  } else if (latestDetectedResult?.signals?.[0]?.description) {
-    desc = latestDetectedResult.signals[0].description;
-  }
-
-  const state = isUnavailable ? "UNAVAILABLE" : (latestDetectedState && latestDetectedState !== "UNKNOWN" ? latestDetectedState : "WARNING");
-  const confidence = latestDetectedResult?.confidence ? Math.round(latestDetectedResult.confidence * 100) : 98;
-
-  const pillStyle = isUnavailable
-    ? "background:#3b82f6; color:#fff;"
-    : "background:#ef4444; color:#fff;";
-  const pillLabel = isUnavailable ? "SERVER OFFLINE" : `${state} (${confidence}%)`;
-  const modalBorder = isUnavailable ? "#3b82f6" : "#ef4444";
-  const shadowColor = isUnavailable ? "rgba(59,130,246,0.35)" : "rgba(239,68,68,0.35)";
-
-  const modalEl = document.createElement("div");
-  modalEl.id = "cyberg-details-modal";
-  modalEl.style.cssText = "position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(15,23,42,0.85); backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; z-index:2147483647; font-family:system-ui,-apple-system,sans-serif;";
-  
-  // Prevent event propagation so modal clicks never bleed through to underlying page elements
-  const stopModalProp = (e: Event) => { e.stopPropagation(); e.stopImmediatePropagation(); };
-  modalEl.onpointerdown = stopModalProp;
-  modalEl.onmousedown = stopModalProp;
-  modalEl.onclick = stopModalProp;
-  modalEl.onpointerup = stopModalProp;
-  modalEl.onmouseup = stopModalProp;
-
-  modalEl.innerHTML = `
-    <div style="background:#0f172a; border:2px solid ${modalBorder}; border-radius:18px; width:90%; max-width:540px; padding:28px; box-shadow:0 25px 50px -12px ${shadowColor}; color:#f8fafc; animation:cgModalPop 0.2s cubic-bezier(0.16,1,0.3,1);">
-      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; border-bottom:1px solid #1e293b; padding-bottom:16px;">
-        <div style="display:flex; align-items:center; gap:12px;">
-          <span style="font-size:28px;">${isUnavailable ? 'ℹ️' : '🛡️'}</span>
-          <div>
-            <h2 style="margin:0; font-size:18px; font-weight:800; color:#f8fafc;">CyberGuard ${isUnavailable ? 'Status' : 'Threat Analysis'}</h2>
-            <span style="font-size:12px; color:#94a3b8;">Real-Time Gemini AI & Telemetry Sensor</span>
-          </div>
-        </div>
-        <button id="cg-details-close-x" style="background:none; border:none; color:#94a3b8; font-size:24px; cursor:pointer; padding:4px 8px; border-radius:8px;">&times;</button>
-      </div>
-
-      <div style="margin-bottom:20px;">
-        <div style="font-size:11px; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; color:${isUnavailable ? '#3b82f6' : '#ef4444'}; margin-bottom:6px;">Status / Category</div>
-        <div style="background:${isUnavailable ? 'rgba(59,130,246,0.15)' : 'rgba(239,68,68,0.15)'}; border:1px solid ${modalBorder}; color:${isUnavailable ? '#93c5fd' : '#fca5a5'}; padding:10px 16px; border-radius:10px; font-weight:800; font-size:15px; display:flex; align-items:center; justify-content:space-between;">
-          <span>${isUnavailable ? 'ℹ️' : '🚨'} ${category}</span>
-          <span style="font-size:11px; ${pillStyle} padding:3px 8px; border-radius:6px;">${pillLabel}</span>
-        </div>
-      </div>
-
-      <div style="margin-bottom:20px;">
-        <div style="font-size:11px; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; color:#94a3b8; margin-bottom:6px;">Findings & Status Details</div>
-        <p style="margin:0; font-size:13px; color:#cbd5e1; line-height:1.6; background:#1e293b; padding:14px; border-radius:10px; border:1px solid #334155;">
-          ${desc}
-        </p>
-      </div>
-
-      <div style="margin-bottom:24px; background:rgba(16,185,129,0.1); border:1px solid #10b981; padding:12px 16px; border-radius:10px; display:flex; align-items:center; gap:10px;">
-        <span style="font-size:18px;">🔒</span>
-        <span style="font-size:12px; color:#6ee7b7; font-weight:600;">Active Protection: CyberGuard Pre-Click Interception engine is armed to block dangerous destination links on this site.</span>
-      </div>
-
-      <div style="display:flex; justify-content:flex-end; gap:12px;">
-        <button id="cg-details-close-btn" style="background:#1e293b; border:1px solid #334155; color:#cbd5e1; padding:10px 20px; border-radius:10px; font-size:13px; font-weight:700; cursor:pointer;">Close</button>
-        ${isUnavailable ? '' : '<button id="cg-details-report-btn" style="background:#ef4444; border:none; color:#fff; padding:10px 20px; border-radius:10px; font-size:13px; font-weight:800; cursor:pointer; box-shadow:0 4px 14px rgba(239,68,68,0.4);">Report Incident 📧</button>'}
-      </div>
-    </div>
-  `;
-
-  document.body.appendChild(modalEl);
-
-  ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu'].forEach(evt => {
-    modalEl.addEventListener(evt, (e) => {
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-    }, { capture: true });
-  });
-
-  const closeX = modalEl.querySelector("#cg-details-close-x") as HTMLElement | null;
-  const closeBtn = modalEl.querySelector("#cg-details-close-btn") as HTMLElement | null;
-  const reportBtn = modalEl.querySelector("#cg-details-report-btn") as HTMLElement | null;
-
-  const closeModal = (e: Event) => {
-    e.stopPropagation();
-    e.stopImmediatePropagation();
-    e.preventDefault();
-    modalEl.remove();
-  };
-
-  if (closeX) {
-    closeX.onclick = closeModal;
-    closeX.onpointerdown = closeModal;
-  }
-  if (closeBtn) {
-    closeBtn.onclick = closeModal;
-    closeBtn.onpointerdown = closeModal;
-  }
-  if (reportBtn) {
-    reportBtn.onclick = (e) => {
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-      e.preventDefault();
-      modalEl.remove();
-      const shadow = document.getElementById("cyberguard-safety-bar-host")?.shadowRoot;
-      const triggerBtn = (shadow?.querySelector("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") ||
-        document.querySelector("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp")) as HTMLButtonElement | null;
-      dispatchReportAction(triggerBtn);
-    };
-    reportBtn.onpointerdown = (e) => {
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-      e.preventDefault();
-    };
   }
 }
 
@@ -2579,18 +2998,26 @@ function handleActionClick(e: Event) {
       const path = (e as any).composedPath();
       if (Array.isArray(path)) {
         for (const n of path) {
-          if (n?.id === "cg-btn-initiate-ncrp" || n?.id === "cg-btn-retry-ncrp") {
+          const id = n?.id || "";
+          if (id === "cg-btn-initiate-ncrp" || id === "cg-btn-retry-ncrp" || id === "cg-drawer-report-btn") {
             e.preventDefault();
             e.stopPropagation();
             e.stopImmediatePropagation();
             dispatchReportAction(n as HTMLButtonElement);
             return;
           }
-          if (n?.id === "cg-btn-details") {
+          if (id === "cg-btn-details") {
             e.preventDefault();
             e.stopPropagation();
             e.stopImmediatePropagation();
-            showDetailsModal();
+            toggleDetailsDrawer();
+            return;
+          }
+          if (id === "cg-drawer-close-btn" || id === "cg-drawer-close-x") {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            toggleDetailsDrawer(false);
             return;
           }
         }
@@ -2598,7 +3025,7 @@ function handleActionClick(e: Event) {
     } catch {}
   }
   if (!target) return;
-  const reportBtn = target.closest("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp") as HTMLButtonElement | null;
+  const reportBtn = target.closest("#cg-btn-initiate-ncrp, #cg-btn-retry-ncrp, #cg-drawer-report-btn") as HTMLButtonElement | null;
   if (reportBtn) {
     e.preventDefault();
     e.stopPropagation();
@@ -2611,25 +3038,38 @@ function handleActionClick(e: Event) {
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
-    showDetailsModal();
+    toggleDetailsDrawer();
+    return;
+  }
+  const closeBtn = target.closest("#cg-drawer-close-btn, #cg-drawer-close-x") as HTMLButtonElement | null;
+  if (closeBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    toggleDetailsDrawer(false);
     return;
   }
 }
 
 // Bind in capturing phase on pointerdown, mousedown, and click for guaranteed zero-delay response and complete event isolation
-['pointerdown', 'mousedown', 'click', 'pointerup', 'mouseup', 'contextmenu'].forEach((evtType) => {
-  document.addEventListener(evtType, (e) => {
+['pointerdown', 'mousedown', 'click', 'pointerup', 'mouseup', 'auxclick'].forEach((evtType) => {
+  const handler = (e: Event) => {
     if (isCyberGuardElement(e.target as HTMLElement, e)) {
       e.stopPropagation();
       e.stopImmediatePropagation();
-      handleActionClick(e);
+      if (e.type === "click" || e.type === "pointerdown") {
+        handleActionClick(e);
+      }
+    } else {
+      handlePageInteraction(e);
     }
-  }, true);
+  };
+  window.addEventListener(evtType, handler, true);
+  document.addEventListener(evtType, handler, true);
 });
 
 // Initialize continuous whole-page security scanner & mutation engine
 setupSecurityMutationObserver();
-
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", () => {
     if (isTabCurrentlyActive()) {
@@ -2642,4 +3082,3 @@ if (document.readyState === "loading") {
   }
 }
 }
-

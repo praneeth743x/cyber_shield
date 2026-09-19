@@ -126,7 +126,8 @@ export default function AdminDashboardClient({
       const urlMatch = inc.url?.toLowerCase().includes(q);
       const idMatch = inc.id?.toLowerCase().includes(q);
       const titleMatch = inc.pageTitle?.toLowerCase().includes(q);
-      return domainMatch || urlMatch || idMatch || titleMatch;
+      const emailMatch = inc.user?.email?.toLowerCase().includes(q);
+      return domainMatch || urlMatch || idMatch || titleMatch || emailMatch;
     }
     return true;
   });
@@ -350,7 +351,7 @@ export default function AdminDashboardClient({
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px", textAlign: "left" }}>
                   <thead>
                     <tr style={{ borderBottom: "1px solid #334155", color: "#94a3b8" }}>
-                      <th style={{ padding: "10px" }}>INCIDENT ID</th>
+                      <th style={{ padding: "10px" }}>USER EMAIL</th>
                       <th style={{ padding: "10px" }}>DOMAIN / URL</th>
                       <th style={{ padding: "10px" }}>CATEGORY</th>
                       <th style={{ padding: "10px" }}>SEVERITY</th>
@@ -371,10 +372,13 @@ export default function AdminDashboardClient({
                         const screenshotUrl = getEvidenceScreenshotUrl(inc);
                         const hasOriginLineage = inc.category === "UNAUTHORIZED_REDIRECT" || inc.audits?.some((a: any) => a.eventType === "PRECLICK_REDIRECT_LINEAGE" || a.metadata?.originUrl);
                         const originDomain = inc.audits?.find((a: any) => a.metadata?.originDomain)?.metadata?.originDomain || null;
+                        const userEmail = inc.user?.email || inc.userEmail || "anonymous@cyberguard";
 
                         return (
                           <tr key={inc.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
-                            <td style={{ padding: "12px 10px", fontFamily: "monospace", color: "#60a5fa" }}>{inc.id.slice(0, 8)}...</td>
+                            <td style={{ padding: "12px 10px", fontWeight: "600", color: "#60a5fa" }} title={`Incident ID: ${inc.id}`}>
+                              {userEmail}
+                            </td>
                             <td style={{ padding: "12px 10px" }}>
                               <div style={{ fontWeight: "600", color: "#f8fafc" }}>{inc.domain}</div>
                               <div style={{ fontSize: "10px", color: "#64748b", wordBreak: "break-all" }}>{inc.url.slice(0, 38)}...</div>
